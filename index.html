@@ -2938,10 +2938,17 @@ function assetSectionHtml(c,assetType){
   if(isDk && !isCnCar(c)) return "";
   const assetName=isDk?getDkCode(c):c;
   const loc=isDk?(dkLocations[c]||{type:"",detail:""}):(locations[c]||{type:"",detail:""});
-  const searchKey=(window.__mainSearchKey||"").toUpperCase();
+  const searchKey=(window.__mainSearchKey||"").trim().toUpperCase();
+  // When a vehicle/carriage identity matches the search, keep ALL its fault
+  // records visible. Search-by-fault still limits rows to matching records.
+  const identityMatch=!!searchKey && [
+    c, getDkCode(c), units[c], vehicleNos[c],
+    locations[c]?.type, locations[c]?.detail,
+    dkLocations[c]?.type, dkLocations[c]?.detail
+  ].some(v=>String(v||"").toUpperCase().includes(searchKey));
   const rows=data.filter(r=>{
     if(!(r.car===c && (isDk?r.assetType==="DK":r.assetType!=="DK"))) return false;
-    if(!searchKey) return true;
+    if(!searchKey || identityMatch) return true;
     return [
       r.desc,r.tech,r.wit,r.category,r.damageDate,
       r.equipmentCategory,r.equipmentType,r.equipmentName,
