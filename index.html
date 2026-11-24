@@ -2695,13 +2695,32 @@ function formatReportStatusTime(v){
   return `${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 function exportWordReport(){
+  // Report-only status selector. Default option preserves the original all-status report.
+  const reportChoice=window.prompt("請選擇要產生的報告內容：\n0：全部（原本完整報告）\n1：故障\n2：維修中\n3：已修復", "0");
+  if(reportChoice===null)return;
+  const reportChoiceText=String(reportChoice).trim();
+  const reportStatusMap={"0":"all","1":"fault","2":"repair","3":"fixed","全部":"all","故障":"fault","維修中":"repair","已修復":"fixed"};
+  const reportStatus=reportStatusMap[reportChoiceText];
+  if(!reportStatus){alert("選項錯誤，請輸入 0、1、2 或 3。");return;}
+  const reportStatusLabel={all:"全部狀態",fault:"故障",repair:"維修中",fixed:"已修復"}[reportStatus];
+  // Report-only unit selector. Keep the current dashboard unit as the default when one is active.
+  const currentDashboardUnit=(typeof quickUnitFilter!=="undefined"&&quickUnitFilter)?quickUnitFilter:"";
+  const unitChoices=["全部單位",...UNIT_OPTIONS,"未指定"];
+  const unitPromptOptions=unitChoices.map((u,i)=>`${i}：${u}`).join("\n");
+  const defaultUnitIndex=currentDashboardUnit?String(unitChoices.indexOf(currentDashboardUnit)):"0";
+  const reportUnitChoice=window.prompt(`請選擇要產生的單位：\n${unitPromptOptions}`,defaultUnitIndex);
+  if(reportUnitChoice===null)return;
+  const unitChoiceIndex=Number(String(reportUnitChoice).trim());
+  if(!Number.isInteger(unitChoiceIndex)||unitChoiceIndex<0||unitChoiceIndex>=unitChoices.length){alert(`選項錯誤，請輸入 0 至 ${unitChoices.length-1}。`);return;}
+  const selectedReportUnit=unitChoiceIndex===0?"":unitChoices[unitChoiceIndex];
   const today=new Date();
   const dateText=today.toLocaleDateString("zh-TW",{year:"numeric",month:"2-digit",day:"2-digit"}).replaceAll("/","-");
-  const scopedCars=getDashboardScopeCars();
+  const carUnitForReport=c=>units[c]||data.find(r=>r.car===c)?.unit||"未指定";
+  const scopedCars=cars.filter(c=>!selectedReportUnit||carUnitForReport(c)===selectedReportUnit);
   const carSet=new Set(scopedCars);
-  const records=data.filter(r=>carSet.has(r.car));
-  const activeUnit=(typeof quickUnitFilter!=="undefined"&&quickUnitFilter)?quickUnitFilter:"";
-  const scopeLabel=activeUnit?`${activeUnit} 單位`:`全部單位`;
+  const records=data.filter(r=>carSet.has(r.car)&&(reportStatus==="all"||color(r.status)===reportStatus));
+  const activeUnit=selectedReportUnit;
+  const scopeLabel=(activeUnit?`${activeUnit} 單位`:`全部單位`)+`｜${reportStatusLabel}`;
   const countCN=scopedCars.filter(isCnCar).length;
   const countDK=countCN;
   const countNMS=scopedCars.filter(c=>String(c).toUpperCase().startsWith("NMS")).length;
@@ -2711,7 +2730,7 @@ function exportWordReport(){
   const repair=records.filter(r=>color(r.status)==="repair").length;
   const carsWithRecords=new Set(records.map(r=>r.car)).size;
   const unitOrder=activeUnit?[activeUnit]:[...UNIT_OPTIONS,"未指定"];
-  const carUnit=c=>units[c]||records.find(r=>r.car===c)?.unit||"未指定";
+  const carUnit=c=>carUnitForReport(c);
   const palMap={
     fault:{rowBg:"#FFF1F2",statusBg:"#FBE0E3",text:"#B4232F",sub:"#8E4A52",bar:"#E5484D"},
     repair:{rowBg:"#FFF8E9",statusBg:"#F8E7BE",text:"#8A5600",sub:"#7B6338",bar:"#D98900"},
@@ -2723,7 +2742,8 @@ function exportWordReport(){
     const assetName=isDk?getDkCode(c):c;
     const loc=isDk?(dkLocations[c]||{}):(locations[c]||{});
     const rr=records.filter(r=>r.car===c&&(isDk?r.assetType==="DK":r.assetType!=="DK"));
-    const rows=rr.length?rr.map((r,i)=>{
+    if(!rr.length)return "";
+    const rows=rr.map((r,i)=>{
       const st=reportStatusClass(r.status),pal=palMap[st];
       const statusHtml=reportStatusText(r.status);
       const timeHtml=wordEsc(formatReportStatusTime(r.statusAt||r.createdAt));
@@ -2732,14 +2752,14 @@ function exportWordReport(){
       const equipmentHtml=r.equipmentName?`<div class="equipment-name">${wordEsc(r.equipmentName)}</div>`:"";
       const descHtml=`<div class="fault-desc">${wordEsc(r.desc)||"—"}</div>`;
       return `<tr><td class="num" bgcolor="${pal.rowBg}" style="background:${pal.rowBg}">${i+1}</td><td class="status" bgcolor="${pal.statusBg}" style="background:${pal.statusBg};color:${pal.text};font-weight:800;border-left:4px solid ${pal.bar}">${statusHtml}<div class="report-time">更新 ${timeHtml}</div></td><td class="fault-content" bgcolor="${pal.rowBg}" style="background:${pal.rowBg}">${damageHtml}${equipmentHtml}${descHtml}</td><td class="person" bgcolor="${pal.rowBg}" style="background:${pal.rowBg}">${wordEsc(r.tech)||"—"}</td><td class="person" bgcolor="${pal.rowBg}" style="background:${pal.rowBg}">${wordEsc(r.wit)||"—"}</td></tr>`;
-    }).join(""):`<tr><td colspan="5" class="none">無故障紀錄 <span>No fault record</span></td></tr>`;
+    }).join("");
     const placeText=wordEsc([loc.type,loc.detail].filter(Boolean).join("｜"))||"未設定";
     const assetClass=isDk?'dk-block':assetType==='NMS'?'nms-block':assetType==='SSS'?'sss-block':'cn-block';
     const locationCell=isDk?`<td class="asset-location-cell muted-location">DK Equipment</td>`:`<td class="asset-location-cell"><span class="location-label">地點 Location</span><b>${placeText}</b></td>`;
     return `<div class="asset-block ${assetClass}"><table class="asset-head-table" border="0" cellspacing="0" cellpadding="0"><tr><td class="asset-name-cell">${wordEsc(assetName)}</td>${locationCell}</tr></table><table class="fault-table" border="1" cellspacing="0" cellpadding="0"><colgroup><col style="width:5%"><col style="width:19%"><col style="width:52%"><col style="width:13%"><col style="width:11%"></colgroup><thead><tr><th>#</th><th><span class="th-cn">狀態</span><small>Status</small></th><th><span class="th-cn">設備 / 故障內容</span><small>Equipment / Fault Description</small></th><th><span class="th-cn">維修人員</span><small>Repair Technician</small></th><th><span class="th-cn">見證人</span><small>Witness</small></th></tr></thead><tbody>${rows}</tbody></table></div>`;
   };
   const sections=unitOrder.map(unit=>{
-    const unitCars=scopedCars.filter(c=>carUnit(c)===unit);
+    const unitCars=scopedCars.filter(c=>carUnit(c)===unit&&records.some(r=>r.car===c));
     if(!unitCars.length)return "";
     const body=unitCars.map(c=>{
       const vehicleLabel=vehicleNos[c]||records.find(r=>r.car===c)?.vehicleNo||"未指定";
@@ -2892,7 +2912,8 @@ h1{font-size:18pt;line-height:1.2;margin:0 0 5pt;color:#173b70;letter-spacing:.3
 </style></head><body><div class="report-head"><h1>73G 故障日報 <span class="en">DAILY FAULT REPORT</span></h1><div class="meta">報告日期 Report Date：<b>${dateText}</b>　｜　範圍 Scope：<b>${wordEsc(scopeLabel)}</b></div></div><div class="summary-title">車廂 / 設備摘要　Asset Summary</div><table class="summary type-summary" border="1" cellspacing="0" cellpadding="0"><colgroup><col style="width:31%"><col style="width:8.5%"><col style="width:8.5%"><col style="width:13%"><col style="width:10%"><col style="width:29%"></colgroup><tr><th class="total-h" bgcolor="#dce8f5">總車廂數<br><small>Total Carriages</small></th><th class="cn-h" bgcolor="#e8f1fb">CN</th><th class="dk-h" bgcolor="#edf0f8">DK</th><th class="nms-h" bgcolor="#e8f1f3">NMS</th><th class="sss-h" bgcolor="#eef0f2">SSS</th><th class="records-h" bgcolor="#e3eaf3">有紀錄車廂<br><small>With Records</small></th></tr><tr><td class="total-v" bgcolor="#f0f5fb">${scopedCars.length}</td><td class="cn-v" bgcolor="#f3f7fc">${countCN}</td><td class="dk-v" bgcolor="#f5f6fb">${countDK}</td><td class="nms-v" bgcolor="#f2f7f8">${countNMS}</td><td class="sss-v" bgcolor="#f5f6f7">${countSSS}</td><td class="records-v" bgcolor="#f2f5f9">${carsWithRecords}</td></tr></table><div class="summary-title">故障狀態摘要　Status Summary</div><table class="summary status-summary" border="1" cellspacing="0" cellpadding="0"><colgroup><col style="width:33.33%"><col style="width:33.33%"><col style="width:33.34%"></colgroup><tr><th class="fault-h" bgcolor="#f6dadd">故障<br><small>Fault</small></th><th class="repair-h" bgcolor="#f6e9c9">維修中<br><small>Under Repair</small></th><th class="fixed-h" bgcolor="#dcefe4">已修復<br><small>Fixed</small></th></tr><tr><td class="fault-cell" bgcolor="#fff0f1">${fault}</td><td class="repair-cell" bgcolor="#fff7e8">${repair}</td><td class="fixed-cell" bgcolor="#eef8f2">${fixed}</td></tr></table>${sections}<div class="footer">73G Fault Tracking System ｜ Report generated：${today.toLocaleString("zh-TW")}</div>
 </body></html>`;
   const unitSuffix=activeUnit?`_${activeUnit}`:"";
-  downloadBlob("\ufeff"+html,"application/msword;charset=utf-8",`73G_Daily_Fault_Report${unitSuffix}_${dateText}.doc`);
+  const statusSuffix={all:"All",fault:"Fault",repair:"Repair",fixed:"Fixed"}[reportStatus];
+  downloadBlob("\ufeff"+html,"application/msword;charset=utf-8",`73G_Daily_Fault_Report${unitSuffix}_${statusSuffix}_${dateText}.doc`);
 }
 function statusText(s){
   const c=color(s);
