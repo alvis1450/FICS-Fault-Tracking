@@ -1468,6 +1468,7 @@ body.role-viewer .savebar{display:none!important}
       <div class="header-pill cloud-pill">☁️ 雲端 <span id="cloudStatus">連線中...</span></div>
       <div class="header-pill auth-user-pill" id="authUserBadge" hidden>👤 <b id="authUserName">User</b> <span class="auth-role-badge" id="authRoleBadge">USER</span></div>
       <button class="header-btn admin-users-btn" id="adminUsersBtn" onclick="openUserAdmin()" hidden>⚙ 帳號管理</button>
+      <button class="header-btn" id="carriageManagerBtn" onclick="openCarriageManager()" hidden>車廂管理</button>
       <button class="header-btn" id="changePasswordBtn" onclick="openChangePassword()" hidden>🔑 修改密碼</button>
       <button class="header-btn" id="authLogoutBtn" onclick="logoutSystem()" hidden>↪ 登出</button>
       <button class="header-btn" onclick="backupData()">📥 備份 Backup</button>
@@ -1672,7 +1673,16 @@ let dkMetaDbIds={};
 let realtimeReloadTimer=null;
 let cloudReady=false;
 
-const cars=["CN-D-301",...Array.from({length:77},(_,i)=>`CN-B-${302+i}`),"NMS-381","NMS-382","NMS-383","NMS-384","SSS-391","SSS-392","SSS-393","SSS-394"];
+const defaultCars=["CN-D-301",...Array.from({length:77},(_,i)=>`CN-B-${302+i}`),"NMS-381","NMS-382","NMS-383","NMS-384","SSS-391","SSS-392","SSS-393","SSS-394"];
+const cars=[...defaultCars];
+let removedCars=new Set(), savedRemovedCars=new Set(), savedCars=[...cars];
+const ROSTER_KEY="cn_fault_roster_v2";
+const REMOVED_MARKER="__CARRIAGE_REMOVED_V1__";
+const ACTIVE_MARKER="__CARRIAGE_ACTIVE_V2__";
+function validCarCode(v){return /^(?:CN-[BD]-[0-9]{3,6}|NMS-[0-9]{3,6}|SSS-[0-9]{3,6})$/.test(v);}
+function replaceCars(list){cars.splice(0,cars.length,...new Set(list));}
+function rememberRoster(){localStorage.setItem(ROSTER_KEY,JSON.stringify({cars,removed:[...removedCars]}));}
+try{const r=JSON.parse(localStorage.getItem(ROSTER_KEY)||"null");if(r&&Array.isArray(r.cars)&&Array.isArray(r.removed)){replaceCars(r.cars.filter(validCarCode));removedCars=new Set(r.removed.filter(validCarCode));savedCars=[...cars];savedRemovedCars=new Set(removedCars);}}catch(e){}
 const STORAGE_KEY="cn_fault_final";
 const UNIT_STORAGE_KEY="cn_fault_units";
 const VEHICLE_STORAGE_KEY="cn_fault_vehicle_numbers";
@@ -1839,6 +1849,8 @@ function setCloudStatus(text,state=""){
   el.dataset.state=state;
 }
 function parentCarFromDkCode(code){
+  const match=cars.find(c=>isCnCar(c)&&getDkCode(c)===String(code||"").toUpperCase());
+  if(match)return match;
   const m=String(code||"").toUpperCase().match(/^DK(\d{3})$/);
   if(!m) return "";
   const n=Number(m[1]);
@@ -1849,7 +1861,7 @@ function parentCarFromDkCode(code){
 function dbRowToRecord(row){
   const rawCar=String(row.carriage_no||"");
   const dkParent=parentCarFromDkCode(rawCar);
-  const assetType=dkParent?"DK":"CN";
+  const assetType=dkParent?"DK":assetTypeForCar(normalizeCarId(rawCar));
   const car=dkParent||normalizeCarId(rawCar);
   const packed=unpackDescription(row.description||"");
   return {
@@ -1907,7 +1919,7 @@ function metaToDbRow(car){
     location_type:loc.type||"",
     location_detail:loc.detail||"",
     status:"__CAR_META__",
-    description:"",
+    description:removedCars.has(car)?REMOVED_MARKER:(!defaultCars.includes(car)?ACTIVE_MARKER:""),
     repair_technician:"",
     witness:"",
     status_updated_at:null,
@@ -1962,10 +1974,17 @@ async function loadFromCloud({force=false,initial=false}={}){
   const nextLocations={};
   const nextDkLocations={};
   const nextMetaIds={};
+  const nextRemoved=new Set();
+  const discovered=new Set(defaultCars);
+  // Only explicit registration markers may alter the default roster.
+  const rosterMeta=new Map();
+  cloudRows.forEach(row=>{const c=normalizeCarId(row.carriage_no);if(row.status==="__CAR_META__"&&validCarCode(c)){const old=rosterMeta.get(c);if(!old||String(row.updated_at||"")>=String(old.updated_at||""))rosterMeta.set(c,row);}});
+  rosterMeta.forEach((row,c)=>{if(row.description===REMOVED_MARKER)nextRemoved.add(c);else if(row.description===ACTIVE_MARKER)discovered.add(c);});
+  replaceCars([...discovered].filter(c=>!nextRemoved.has(c)));
   const nextDkMetaIds={};
   let latest=null;
   cloudRows.forEach(row=>{
-    const car=normalizeCarId(row.carriage_no);
+    const car=parentCarFromDkCode(row.carriage_no)||normalizeCarId(row.carriage_no);
     const stamp=row.updated_at||row.status_updated_at||row.created_at;
     if(stamp && (!latest || new Date(stamp)>new Date(latest))) latest=stamp;
     if(row.status==="__DK_META__"){
@@ -1974,7 +1993,9 @@ async function loadFromCloud({force=false,initial=false}={}){
       return;
     }
     if(row.status==="__CAR_META__"){
+      if(rosterMeta.get(car)!==row)return;
       nextMetaIds[car]=row.id;
+      if(row.description===REMOVED_MARKER)return;
       nextUnits[car]=row.unit||"";
       nextVehicles[car]=row.vehicle_no||"";
       nextLocations[car]={type:row.location_type||"",detail:row.location_detail||""};
@@ -1990,6 +2011,10 @@ async function loadFromCloud({force=false,initial=false}={}){
       nextDkLocations[r.car]={type:r.locationType||"",detail:r.locationDetail||""};
     }
   });
+  // Historical records remain in backup, but never change the active roster.
+  replaceCars([...discovered].filter(c=>!nextRemoved.has(c)));
+  removedCars=nextRemoved; savedRemovedCars=new Set(removedCars); savedCars=[...cars];
+  rememberRoster();
   data=nextData;
   units=nextUnits;
   vehicleNos=nextVehicles;
@@ -2018,13 +2043,13 @@ async function saveToCloud(){
   setCloudStatus("儲存中...","syncing");
   // Delete only fault rows removed by the user. Metadata rows are maintained separately.
   const currentDbIds=new Set(data.filter(r=>r.dbId).map(r=>Number(r.dbId)));
-  const deleteIds=savedData.filter(r=>r.dbId&&!currentDbIds.has(Number(r.dbId))).map(r=>Number(r.dbId));
+  const deleteIds=savedData.filter(r=>cars.includes(r.car)&&r.dbId&&!currentDbIds.has(Number(r.dbId))).map(r=>Number(r.dbId));
   if(deleteIds.length){
     const {error}=await supabaseClient.from("fault_records").delete().eq("system_id",SYSTEM_ID).in("id",deleteIds);
     if(error)throw error;
   }
-  const existingFaults=data.filter(r=>r.dbId).map(faultToDbRow);
-  const newFaults=data.filter(r=>!r.dbId).map(faultToDbRow);
+  const existingFaults=data.filter(r=>cars.includes(r.car)&&r.dbId).map(faultToDbRow);
+  const newFaults=data.filter(r=>cars.includes(r.car)&&!r.dbId).map(faultToDbRow);
   existingFaults.forEach(r=>r.system_id=SYSTEM_ID);
   if(existingFaults.length){
     const {error}=await supabaseClient.from("fault_records").upsert(existingFaults,{onConflict:"id"});
@@ -2035,8 +2060,9 @@ async function saveToCloud(){
     const {error}=await supabaseClient.from("fault_records").insert(newFaults);
     if(error)throw error;
   }
-  const existingMeta=cars.filter(c=>metaDbIds[c]).map(metaToDbRow);
-  const newMeta=cars.filter(c=>!metaDbIds[c]).map(metaToDbRow);
+  const rosterWrites=[...new Set([...cars,...removedCars])].filter(c=>!removedCars.has(c)||dirtyIds.has("roster:"+c));
+  const existingMeta=rosterWrites.filter(c=>metaDbIds[c]).map(metaToDbRow);
+  const newMeta=rosterWrites.filter(c=>!metaDbIds[c]).map(metaToDbRow);
   existingMeta.forEach(r=>r.system_id=SYSTEM_ID);
   if(existingMeta.length){
     const {error}=await supabaseClient.from("fault_records").upsert(existingMeta,{onConflict:"id"});
@@ -2058,7 +2084,7 @@ async function saveToCloud(){
     const {error}=await supabaseClient.from("fault_records").insert(newDkMeta);
     if(error)throw error;
   }
-  await loadFromCloud({force:true});
+  if(!await loadFromCloud({force:true}))throw new Error("已送出資料，但重新同步失敗，請重新整理確認。");
 }
 function subscribeRealtime(){
   supabaseClient.channel("fault-tracking-live-index")
@@ -2359,6 +2385,7 @@ async function saveChanges(){
   }
 }
 function discardChanges(){
+  replaceCars(savedCars);removedCars=new Set(savedRemovedCars);
   data=clone(savedData);
   units=clone(savedUnits);
   vehicleNos=clone(savedVehicleNos);
@@ -2654,16 +2681,19 @@ async function handleImportFile(file){
   if(!file)return;
   try{
     const text=await file.text();
+    const archived=data.filter(r=>!cars.includes(r.car));
     const lower=file.name.toLowerCase();
     if(lower.endsWith(".json")){
       if(!confirm("匯入 JSON 會以備份內容取代目前未儲存的資料。確定繼續？")) return;
       const n=importJsonText(text);
+      data.push(...archived);
       dirtyIds=new Set(["import-json"]);deletedCount=0;
       render();updateSavebar();
       alert(`JSON 匯入完成：${n} 筆紀錄。請按「儲存並送出」正式保存。`);
     }else if(lower.endsWith(".csv")){
       if(!confirm("匯入 CSV 將覆蓋目前畫面上的全部資料，不會再累加。\n\n建議確認已完成備份。\n\n確定繼續？")) return;
       const result=importCsvText(text);
+      data.push(...archived);
       dirtyIds.add("import-csv");
       render();updateSavebar();
       alert(`CSV 覆蓋匯入完成：${result.count} 筆故障紀錄；已更新車廂基本資料。${result.skipped?`\n略過 ${result.skipped} 筆無效車廂號碼。`:""}\n請按「儲存並送出」正式保存。`);
@@ -2673,7 +2703,7 @@ async function handleImportFile(file){
   }
 }
 function backupData(){
-  const payload={system:"CN301-394 Fault Tracking System",schemaVersion:3,exportedAt:new Date().toISOString(),units,vehicleNumbers:vehicleNos,locations,dkLocations,records:data};
+  const payload={system:"CN301-394 Fault Tracking System",schemaVersion:3,carriages:[...cars],removedCarriages:[...removedCars],exportedAt:new Date().toISOString(),units,vehicleNumbers:vehicleNos,locations,dkLocations,records:data};
   downloadBlob(JSON.stringify(payload,null,2),"application/json;charset=utf-8",`CN301-394_Backup_${new Date().toISOString().slice(0,10)}.json`);
 }
 function wordEsc(v){
@@ -2694,33 +2724,74 @@ function formatReportStatusTime(v){
   const p=n=>String(n).padStart(2,"0");
   return `${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
-function exportWordReport(){
-  // Report-only status selector. Default option preserves the original all-status report.
-  const reportChoice=window.prompt("請選擇要產生的報告內容：\n0：全部（原本完整報告）\n1：故障\n2：維修中\n3：已修復", "0");
+function showReportUnitDialog(unitChoices, preselectedUnit=""){
+  return new Promise(resolve=>{
+    const old=document.getElementById("reportUnitDialog");
+    if(old)old.remove();
+    const overlay=document.createElement("div");
+    overlay.id="reportUnitDialog";
+    overlay.style.cssText="position:fixed;inset:0;z-index:99999;background:rgba(8,25,52,.55);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,'Microsoft JhengHei',sans-serif";
+    const selected=preselectedUnit&&unitChoices.includes(preselectedUnit)?[preselectedUnit]:unitChoices.filter(u=>u!=="未指定");
+    overlay.innerHTML=`<div role="dialog" aria-modal="true" aria-labelledby="reportUnitTitle" style="width:min(520px,100%);max-height:85vh;overflow:auto;background:#fff;border-radius:16px;box-shadow:0 20px 60px #0004;padding:22px;color:#17345f">
+      <h2 id="reportUnitTitle" style="margin:0 0 6px;font-size:20px">選擇報告單位</h2>
+      <p style="margin:0 0 16px;color:#64758a;font-size:13px">可複選多個單位；不勾選任何單位代表全部單位。</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+        <button type="button" data-action="all" style="border:1px solid #b8c9dd;background:#eef4fb;border-radius:8px;padding:8px 12px;cursor:pointer">全選（全部單位）</button>
+        <button type="button" data-action="clear" style="border:1px solid #d5deea;background:#fff;border-radius:8px;padding:8px 12px;cursor:pointer">清除選取</button>
+      </div>
+      <div id="reportUnitCheckboxes" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px;padding:12px;border:1px solid #e0e8f1;border-radius:10px"></div>
+      <div style="display:flex;justify-content:flex-end;gap:9px;margin-top:18px">
+        <button type="button" data-action="cancel" style="border:1px solid #cbd6e4;background:#fff;border-radius:9px;padding:10px 17px;cursor:pointer">取消</button>
+        <button type="button" data-action="confirm" style="border:0;background:#173b70;color:#fff;border-radius:9px;padding:10px 18px;font-weight:700;cursor:pointer">產生報告</button>
+      </div>
+    </div>`;
+    const list=overlay.querySelector("#reportUnitCheckboxes");
+    unitChoices.forEach((unit,i)=>{
+      const id=`report-unit-${i}`;
+      const label=document.createElement("label");
+      label.htmlFor=id;
+      label.style.cssText="display:flex;align-items:center;gap:9px;padding:8px 7px;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:14px";
+      const cb=document.createElement("input");
+      cb.type="checkbox";cb.id=id;cb.value=unit;cb.checked=selected.includes(unit);cb.style.cssText="width:17px;height:17px;accent-color:#173b70";
+      const text=document.createElement("span");text.textContent=unit;
+      label.append(cb,text);list.append(label);
+    });
+    const finish=value=>{overlay.remove();resolve(value);};
+    overlay.addEventListener("click",e=>{
+      const action=e.target?.dataset?.action;
+      if(action==="cancel"){finish(null);return;}
+      if(action==="all"){list.querySelectorAll('input[type="checkbox"]').forEach(cb=>cb.checked=true);return;}
+      if(action==="clear"){list.querySelectorAll('input[type="checkbox"]').forEach(cb=>cb.checked=false);return;}
+      if(action==="confirm"){
+        const chosen=[...list.querySelectorAll('input[type="checkbox"]:checked')].map(cb=>cb.value);
+        finish(chosen);return;
+      }
+      if(e.target===overlay)finish(null);
+    });
+    document.addEventListener("keydown",function escHandler(e){if(e.key==="Escape"&&document.getElementById("reportUnitDialog")){document.removeEventListener("keydown",escHandler);finish(null);}});
+    document.body.append(overlay);
+  });
+}
+async function exportWordReport(){
+  const reportChoice=window.prompt("請選擇要產生的報告內容：\n0：全部\n1：故障\n2：維修中\n3：已修復", "0");
   if(reportChoice===null)return;
   const reportChoiceText=String(reportChoice).trim();
   const reportStatusMap={"0":"all","1":"fault","2":"repair","3":"fixed","全部":"all","故障":"fault","維修中":"repair","已修復":"fixed"};
   const reportStatus=reportStatusMap[reportChoiceText];
   if(!reportStatus){alert("選項錯誤，請輸入 0、1、2 或 3。");return;}
   const reportStatusLabel={all:"全部狀態",fault:"故障",repair:"維修中",fixed:"已修復"}[reportStatus];
-  // Report-only unit selector. Keep the current dashboard unit as the default when one is active.
+  const unitChoices=[...UNIT_OPTIONS,"未指定"];
   const currentDashboardUnit=(typeof quickUnitFilter!=="undefined"&&quickUnitFilter)?quickUnitFilter:"";
-  const unitChoices=["全部單位",...UNIT_OPTIONS,"未指定"];
-  const unitPromptOptions=unitChoices.map((u,i)=>`${i}：${u}`).join("\n");
-  const defaultUnitIndex=currentDashboardUnit?String(unitChoices.indexOf(currentDashboardUnit)):"0";
-  const reportUnitChoice=window.prompt(`請選擇要產生的單位：\n${unitPromptOptions}`,defaultUnitIndex);
-  if(reportUnitChoice===null)return;
-  const unitChoiceIndex=Number(String(reportUnitChoice).trim());
-  if(!Number.isInteger(unitChoiceIndex)||unitChoiceIndex<0||unitChoiceIndex>=unitChoices.length){alert(`選項錯誤，請輸入 0 至 ${unitChoices.length-1}。`);return;}
-  const selectedReportUnit=unitChoiceIndex===0?"":unitChoices[unitChoiceIndex];
+  const selectedReportUnits=await showReportUnitDialog(unitChoices,currentDashboardUnit);
+  if(selectedReportUnits===null)return;
   const today=new Date();
   const dateText=today.toLocaleDateString("zh-TW",{year:"numeric",month:"2-digit",day:"2-digit"}).replaceAll("/","-");
   const carUnitForReport=c=>units[c]||data.find(r=>r.car===c)?.unit||"未指定";
-  const scopedCars=cars.filter(c=>!selectedReportUnit||carUnitForReport(c)===selectedReportUnit);
+  const scopedCars=cars.filter(c=>!selectedReportUnits.length||selectedReportUnits.includes(carUnitForReport(c)));
   const carSet=new Set(scopedCars);
   const records=data.filter(r=>carSet.has(r.car)&&(reportStatus==="all"||color(r.status)===reportStatus));
-  const activeUnit=selectedReportUnit;
-  const scopeLabel=(activeUnit?`${activeUnit} 單位`:`全部單位`)+`｜${reportStatusLabel}`;
+  const activeUnit=selectedReportUnits;
+  const scopeLabel=(activeUnit.length?`${activeUnit.join("、")} 單位`:`全部單位`)+`｜${reportStatusLabel}`;
   const countCN=scopedCars.filter(isCnCar).length;
   const countDK=countCN;
   const countNMS=scopedCars.filter(c=>String(c).toUpperCase().startsWith("NMS")).length;
@@ -2729,7 +2800,7 @@ function exportWordReport(){
   const fixed=records.filter(r=>color(r.status)==="fixed").length;
   const repair=records.filter(r=>color(r.status)==="repair").length;
   const carsWithRecords=new Set(records.map(r=>r.car)).size;
-  const unitOrder=activeUnit?[activeUnit]:[...UNIT_OPTIONS,"未指定"];
+  const unitOrder=activeUnit.length?activeUnit:[...UNIT_OPTIONS,"未指定"];
   const carUnit=c=>carUnitForReport(c);
   const palMap={
     fault:{rowBg:"#FFF1F2",statusBg:"#FBE0E3",text:"#B4232F",sub:"#8E4A52",bar:"#E5484D"},
@@ -2911,7 +2982,7 @@ h1{font-size:18pt;line-height:1.2;margin:0 0 5pt;color:#173b70;letter-spacing:.3
 }
 </style></head><body><div class="report-head"><h1>73G 故障日報 <span class="en">DAILY FAULT REPORT</span></h1><div class="meta">報告日期 Report Date：<b>${dateText}</b>　｜　範圍 Scope：<b>${wordEsc(scopeLabel)}</b></div></div><div class="summary-title">車廂 / 設備摘要　Asset Summary</div><table class="summary type-summary" border="1" cellspacing="0" cellpadding="0"><colgroup><col style="width:31%"><col style="width:8.5%"><col style="width:8.5%"><col style="width:13%"><col style="width:10%"><col style="width:29%"></colgroup><tr><th class="total-h" bgcolor="#dce8f5">總車廂數<br><small>Total Carriages</small></th><th class="cn-h" bgcolor="#e8f1fb">CN</th><th class="dk-h" bgcolor="#edf0f8">DK</th><th class="nms-h" bgcolor="#e8f1f3">NMS</th><th class="sss-h" bgcolor="#eef0f2">SSS</th><th class="records-h" bgcolor="#e3eaf3">有紀錄車廂<br><small>With Records</small></th></tr><tr><td class="total-v" bgcolor="#f0f5fb">${scopedCars.length}</td><td class="cn-v" bgcolor="#f3f7fc">${countCN}</td><td class="dk-v" bgcolor="#f5f6fb">${countDK}</td><td class="nms-v" bgcolor="#f2f7f8">${countNMS}</td><td class="sss-v" bgcolor="#f5f6f7">${countSSS}</td><td class="records-v" bgcolor="#f2f5f9">${carsWithRecords}</td></tr></table><div class="summary-title">故障狀態摘要　Status Summary</div><table class="summary status-summary" border="1" cellspacing="0" cellpadding="0"><colgroup><col style="width:33.33%"><col style="width:33.33%"><col style="width:33.34%"></colgroup><tr><th class="fault-h" bgcolor="#f6dadd">故障<br><small>Fault</small></th><th class="repair-h" bgcolor="#f6e9c9">維修中<br><small>Under Repair</small></th><th class="fixed-h" bgcolor="#dcefe4">已修復<br><small>Fixed</small></th></tr><tr><td class="fault-cell" bgcolor="#fff0f1">${fault}</td><td class="repair-cell" bgcolor="#fff7e8">${repair}</td><td class="fixed-cell" bgcolor="#eef8f2">${fixed}</td></tr></table>${sections}<div class="footer">73G Fault Tracking System ｜ Report generated：${today.toLocaleString("zh-TW")}</div>
 </body></html>`;
-  const unitSuffix=activeUnit?`_${activeUnit}`:"";
+  const unitSuffix=activeUnit.length?`_${activeUnit.join("-")}`:"";
   const statusSuffix={all:"All",fault:"Fault",repair:"Repair",fixed:"Fixed"}[reportStatus];
   downloadBlob("\ufeff"+html,"application/msword;charset=utf-8",`73G_Daily_Fault_Report${unitSuffix}_${statusSuffix}_${dateText}.doc`);
 }
@@ -3449,7 +3520,7 @@ function renderStatusUnitBreakdown(key){
   const sub=document.getElementById("statusUnitBreakdownSub");
   if(!panel||!grid||!title)return;
   const normalized=key||"all";
-  const records=data.filter(r=>normalized==="all" || color(r.status)===normalized);
+  const records=data.filter(r=>cars.includes(r.car)&&(normalized==="all" || color(r.status)===normalized));
   const unitOrder=[...UNIT_OPTIONS,"未指定"];
   const counts=Object.fromEntries(unitOrder.map(u=>[u,0]));
   records.forEach(r=>{const u=getRecordUnit(r);counts[u]=(counts[u]||0)+1;});
@@ -3488,6 +3559,7 @@ let statusDetailDateEnd="";
 let statusDetailDateFilter="";
 function statusDetailRecords(){
   return data.filter(r=>{
+    if(!cars.includes(r.car))return false;
     const statusOk=statusDetailKey==="all" || color(r.status)===statusDetailKey;
     const unit=getRecordUnit(r);
     const unitOk=!statusDetailUnit || unit===statusDetailUnit;
@@ -3505,6 +3577,7 @@ function updateStatusDetailFilters(){
   const current=statusDetailAsset;
   // 依目前明細狀態/單位動態建立 Asset 選單，只顯示實際存在的資料
   const baseRecords=data.filter(r=>{
+    if(!cars.includes(r.car))return false;
     const statusOk=statusDetailKey==='all'||color(r.status)===statusDetailKey;
     const unitOk=!statusDetailUnit||getRecordUnit(r)===statusDetailUnit;
     const asset=(r.assetType==='DK'?getDkCode(r.car):r.car)||'';
@@ -3546,7 +3619,7 @@ function renderStatusDetailModal(){
   const title=document.getElementById("statusDetailTitle"),sub=document.getElementById("statusDetailSubtitle"),summary=document.getElementById("statusDetailUnitSummary"),body=document.getElementById("statusDetailTableBody"),empty=document.getElementById("statusDetailEmpty"),count=document.getElementById("statusDetailCount");
   if(!title||!summary||!body)return;
   const si=document.getElementById("detailSearchInput"); if(si && si.value!==statusDetailSearchText) si.value=statusDetailSearchText;
-  const allForStatus=data.filter(r=>statusDetailKey==="all"||color(r.status)===statusDetailKey);
+  const allForStatus=data.filter(r=>cars.includes(r.car)&&(statusDetailKey==="all"||color(r.status)===statusDetailKey));
   const label=STATUS_UNIT_LABELS[statusDetailKey]||"紀錄",icon=STATUS_UNIT_ICONS[statusDetailKey]||"📋";
   title.textContent=`${icon} ${label}明細`;
   if(sub)sub.textContent=statusDetailUnit?`${statusDetailUnit} · ${label}`:`依單位顯示 · 點上方單位可縮小範圍`;
@@ -4441,6 +4514,17 @@ button:disabled{opacity:.58!important;cursor:not-allowed!important;}
 </script>
 
 
+<style>
+#carriageManager{width:min(720px,94vw);max-height:85vh;border:1px solid #d6e1ee;border-radius:16px;padding:22px;color:#173b70;box-shadow:0 20px 70px #102b5344}#carriageManager::backdrop{background:#102b5377}#carriageManager button{cursor:pointer;border:1px solid #cbd8e8;border-radius:8px;padding:8px 12px;background:#fff;color:#173b70}#carriageManager .cm-primary{background:#173b70;color:white}#carriageManager select,#carriageManager input{width:100%;padding:8px;border:1px solid #cbd8e8;border-radius:8px}#carriageManager table{width:100%;border-collapse:collapse}#carriageManager td,#carriageManager th{padding:8px;text-align:left;border-bottom:1px solid #e4eaf2}#carriageManager .cm-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}#carriageManager .cm-list{max-height:40vh;overflow:auto;margin-top:12px}#carriageManager button:disabled{opacity:.45;cursor:not-allowed}
+</style>
+<dialog id="carriageManager"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">車廂管理</h2><button onclick="document.getElementById('carriageManager').close()">關閉</button></div><p>新增或移除空白車廂；有故障紀錄的車廂不可移除。完成後請按主畫面「儲存並送出」。舊版未標記的額外車廂不會自動列入；如確定需要，可重新登記。歷史紀錄保留於備份。</p><div class="cm-fields"><label>所屬單位<select id="cmUnit"></select></label><label>車廂號碼<input id="cmCode" placeholder="CN-B-379" maxlength="20"></label></div><p><button class="cm-primary" onclick="addManagedCar()">＋ 新增車廂</button></p><label>篩選單位<select id="cmFilter" onchange="renderCarriageManager()"></select></label><div class="cm-list"><table><thead><tr><th>單位</th><th>車廂</th><th>紀錄</th><th>操作</th></tr></thead><tbody id="cmRows"></tbody></table></div></dialog>
+<script>
+function canManageCarriages(){return window.__authReady && window.AUTH_CONTEXT?.profile?.active && ['admin','manager'].includes(window.AUTH_CONTEXT.profile.role);}
+function openCarriageManager(){if(!canManageCarriages()||!cloudReady){alert('需要主管／管理員權限及雲端連線');return;}const u=document.getElementById('cmUnit'),f=document.getElementById('cmFilter');u.innerHTML=UNIT_OPTIONS.map(x=>`<option>${esc(x)}</option>`).join('');f.innerHTML='<option value="">全部單位</option><option value="__none__">未指定</option>'+u.innerHTML;renderCarriageManager();document.getElementById('carriageManager').showModal();}
+function renderCarriageManager(){const f=document.getElementById('cmFilter').value;document.getElementById('cmRows').innerHTML=cars.filter(c=>!f||(f==='__none__'?!units[c]:units[c]===f)).map(c=>{const n=data.filter(r=>r.car===c).length;return `<tr><td>${esc(units[c]||'未指定')}</td><td>${esc(c)}</td><td>${n}</td><td><button data-car="${esc(c)}" onclick="removeManagedCar(this.dataset.car)" ${n?'disabled':''}>移除</button></td></tr>`;}).join('');}
+function addManagedCar(){if(!canManageCarriages()||!cloudReady)return;const c=document.getElementById('cmCode').value.trim().toUpperCase(),u=document.getElementById('cmUnit').value;if(!validCarCode(c)||!UNIT_OPTIONS.includes(u)){alert('請輸入 CN-B、CN-D、NMS 或 SSS 格式的車廂號碼（3至6位數字）');return;}if(cars.includes(c)|| (isCnCar(c)&&cars.some(x=>isCnCar(x)&&getDkCode(x)===getDkCode(c)))){alert('車廂或對應 DK 編號已存在');return;}removedCars.delete(c);cars.push(c);units[c]=u;markDirty('roster:'+c);document.getElementById('cmCode').value='';render();renderCarriageManager();}
+function removeManagedCar(c){if(!canManageCarriages()||!cloudReady||!cars.includes(c))return;if(data.some(r=>r.car===c)||savedData.some(r=>r.car===c)){alert('此車廂有故障紀錄，不可移除');return;}if(!confirm('確定移除 '+c+'？儲存後將從車廂清單移除。'))return;cars.splice(cars.indexOf(c),1);removedCars.add(c);markDirty('roster:'+c);render();renderCarriageManager();}
+</script>
 <script id="auth-role-runtime-v1">
 (function(){
   'use strict';
@@ -4617,7 +4701,7 @@ button:disabled{opacity:.58!important;cursor:not-allowed!important;}
   window.logoutSystem=async function(){
     if(typeof changesCount==='function'&&changesCount()>0&&!confirm('目前有尚未儲存的變更，登出後將捨棄。確定登出？'))return;
     try{await supabaseClient.auth.signOut();}finally{
-      try{[STORAGE_KEY,UNIT_STORAGE_KEY,VEHICLE_STORAGE_KEY,LOCATION_STORAGE_KEY,DK_LOCATION_STORAGE_KEY,UPDATED_KEY].forEach(k=>localStorage.removeItem(k));}catch(_e){}
+      try{[STORAGE_KEY,UNIT_STORAGE_KEY,VEHICLE_STORAGE_KEY,LOCATION_STORAGE_KEY,DK_LOCATION_STORAGE_KEY,UPDATED_KEY,ROSTER_KEY].forEach(k=>localStorage.removeItem(k));}catch(_e){}
       location.reload();
     }
   };
@@ -4642,6 +4726,7 @@ button:disabled{opacity:.58!important;cursor:not-allowed!important;}
   function applyRoleUI(){
     if(!AUTH.profile)return;
     const editable=canEdit(), deletable=canDelete(), managerUp=rank()>=ROLE_RANK.manager;
+    document.getElementById("carriageManagerBtn").hidden=!managerUp;
     document.querySelectorAll('.asset-add-btn').forEach(el=>{el.hidden=!editable;el.disabled=!editable;});
     document.querySelectorAll('.delete-btn').forEach(el=>{el.hidden=!deletable;el.disabled=!deletable;});
     document.querySelectorAll('.asset-car select,.asset-car input,.asset-car textarea').forEach(el=>{el.disabled=!editable;});
