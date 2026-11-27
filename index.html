@@ -1490,6 +1490,7 @@ body.role-viewer .savebar{display:none!important}
         </div>
       </div>
       <button class="header-btn primary" onclick="exportWordReport()">📄 報告 Report</button>
+      <button class="header-btn" type="button" onclick="openMaintenanceMeetingReport()">📊 維保會議報告</button>
       <input id="importFileInput" type="file" accept=".csv,.json,text/csv,application/json" hidden onchange="handleImportFile(this.files[0]);this.value=''">
     </div>
   </div>
@@ -2786,12 +2787,18 @@ async function exportWordReport(){
   if(selectedReportUnits===null)return;
   const today=new Date();
   const dateText=today.toLocaleDateString("zh-TW",{year:"numeric",month:"2-digit",day:"2-digit"}).replaceAll("/","-");
+  // 原始 Report 僅在匯出文件顯示中文單位名稱；系統內部代碼與資料不變。
+  const unitNameForReport=value=>{
+    const raw=String(value||"").trim().toUpperCase();
+    const aliases={"1C":"區一連","2C":"區二連","3C":"區三連","4C":"區四連","73-HC":"網管排","73G-HC":"網管排","HQ":"司令部","STC":"通訊中心"};
+    return aliases[raw]||String(value||"未指定");
+  };
   const carUnitForReport=c=>units[c]||data.find(r=>r.car===c)?.unit||"未指定";
   const scopedCars=cars.filter(c=>!selectedReportUnits.length||selectedReportUnits.includes(carUnitForReport(c)));
   const carSet=new Set(scopedCars);
   const records=data.filter(r=>carSet.has(r.car)&&(reportStatus==="all"||color(r.status)===reportStatus));
   const activeUnit=selectedReportUnits;
-  const scopeLabel=(activeUnit.length?`${activeUnit.join("、")} 單位`:`全部單位`)+`｜${reportStatusLabel}`;
+  const scopeLabel=(activeUnit.length?`${activeUnit.map(unitNameForReport).join("、")} 單位`:`全部單位`)+`｜${reportStatusLabel}`;
   const countCN=scopedCars.filter(isCnCar).length;
   const countDK=countCN;
   const countNMS=scopedCars.filter(c=>String(c).toUpperCase().startsWith("NMS")).length;
@@ -2836,7 +2843,7 @@ async function exportWordReport(){
       const vehicleLabel=vehicleNos[c]||records.find(r=>r.car===c)?.vehicleNo||"未指定";
       return `<div class="car-block"><div class="car-title"><span class="vehicle-badge">車號 Vehicle No.：${wordEsc(vehicleLabel)}</span></div>${assetBlock(c,assetTypeForCar(c))}${isCnCar(c)?assetBlock(c,"DK"):""}</div>`;
     }).join("");
-    return `<div class="unit-section"><div class="unit-title"><span>單位 Unit：${wordEsc(unit)}</span><span class="unit-count">車廂數 Carriages：${unitCars.length}</span></div>${body}</div>`;
+    return `<div class="unit-section"><div class="unit-title"><span>單位 Unit：${wordEsc(unitNameForReport(unit))}</span><span class="unit-count">車廂數 Carriages：${unitCars.length}</span></div>${body}</div>`;
   }).join("");
   const html=`<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="ProgId" content="Word.Document"><style>
 @page{size:A4;margin:12mm 11mm 13mm}
@@ -4837,6 +4844,153 @@ function removeManagedCar(c){if(!canManageCarriages()||!cloudReady||!cars.includ
     setTimeout(refreshDetailDateRange,0);
   };
 })();
+
+
+/* ===== Independent Maintenance Meeting Report Module =====
+   This module is intentionally separate. It does NOT modify exportWordReport()
+   or any existing Report fields, filters, templates, or data structures. */
+const MEETING_UNIT_NAMES={"1C":"區一連","2C":"區二連","3C":"區三連","4C":"區四連","73-HC":"網管排","73G-HC":"網管排","HQ":"司令部","STC":"通訊中心","未指定":"未指定"};
+function meetingUnitName(code){return MEETING_UNIT_NAMES[String(code||"未指定").trim()]||String(code||"未指定");}
+function openMaintenanceMeetingReport(){
+  const old=document.getElementById('meetingReportDialog');if(old)old.remove();
+  const now=new Date(),today=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+  const first=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-01`;
+  const unitsList=[...UNIT_OPTIONS,'未指定'];
+  const overlay=document.createElement('div');overlay.id='meetingReportDialog';overlay.style.cssText='position:fixed;inset:0;z-index:100000;background:rgba(8,25,52,.58);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,Microsoft JhengHei,sans-serif';
+  overlay.innerHTML=`<div role="dialog" aria-modal="true" style="width:min(560px,100%);max-height:90vh;overflow:auto;background:#fff;border-radius:16px;padding:22px;color:#17345f;box-shadow:0 20px 60px #0004"><h2 style="margin:0 0 5px;font-size:21px">維保會議報告</h2><p style="margin:0 0 17px;color:#64758a;font-size:13px">此報告為新增功能，不影響原本「報告 Report」。</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><label style="font-size:13px;font-weight:700">開始日期<input id="meetingStart" type="date" value="${first}" style="display:block;margin-top:6px;width:100%;padding:9px;border:1px solid #cbd6e4;border-radius:8px;box-sizing:border-box"></label><label style="font-size:13px;font-weight:700">結束日期<input id="meetingEnd" type="date" value="${today}" style="display:block;margin-top:6px;width:100%;padding:9px;border:1px solid #cbd6e4;border-radius:8px;box-sizing:border-box"></label></div><div style="margin-top:17px;font-weight:700;font-size:14px">選擇匯出狀態</div><select id="meetingStatusFilter" style="display:block;width:100%;margin-top:8px;padding:10px 11px;border:1px solid #cbd6e4;border-radius:8px;background:#fff;color:#17345f;font-size:14px"><option value="all">全部（故障＋維修中＋已修復）</option><option value="fault">故障</option><option value="fixed">已修復</option><option value="repair">維修中</option></select><div style="margin-top:17px;font-weight:700;font-size:14px">選擇單位（可複選；不勾選代表全部）</div><div id="meetingUnitChecks" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;padding:12px;margin-top:8px;border:1px solid #e0e8f1;border-radius:10px"></div><div id="meetingReportError" style="min-height:20px;margin-top:8px;color:#b4232f;font-size:12px"></div><div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:9px;margin-top:12px"><button type="button" data-meeting="cancel" style="border:1px solid #cbd6e4;background:#fff;border-radius:9px;padding:10px 15px;cursor:pointer">取消</button><button type="button" data-meeting="word" style="border:0;background:#173b70;color:#fff;border-radius:9px;padding:10px 15px;font-weight:700;cursor:pointer">匯出 Word</button><button type="button" data-meeting="ppt" style="border:0;background:#28734f;color:#fff;border-radius:9px;padding:10px 15px;font-weight:700;cursor:pointer">匯出 PowerPoint</button></div></div>`;
+  document.body.appendChild(overlay);
+  const list=overlay.querySelector('#meetingUnitChecks');
+  unitsList.forEach((u,i)=>{const label=document.createElement('label');label.style.cssText='display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer';const cb=document.createElement('input');cb.type='checkbox';cb.value=u;cb.checked=false;cb.id=`meeting-unit-${i}`;const span=document.createElement('span');span.textContent=`${meetingUnitName(u)}（${u}）`;label.append(cb,span);list.appendChild(label);});
+  const close=()=>overlay.remove();
+  overlay.addEventListener('click',async e=>{
+    const action=e.target?.dataset?.meeting;if(action==='cancel'){close();return;}if(!action)return;
+    const start=overlay.querySelector('#meetingStart').value,end=overlay.querySelector('#meetingEnd').value;
+    if(!start||!end||start>end){overlay.querySelector('#meetingReportError').textContent='請確認日期完整，且開始日期不可晚於結束日期。';return;}
+    const selected=[...list.querySelectorAll('input:checked')].map(x=>x.value);
+    const status=overlay.querySelector('#meetingStatusFilter')?.value||'all';
+    const opts={start,end,selected,status};
+    if(action==='word'){close();exportMaintenanceMeetingWord(opts);}
+    if(action==='ppt'){close();exportMaintenanceMeetingPpt(opts);}
+  });
+  overlay.addEventListener('click',e=>{if(e.target===overlay)close();});
+}
+function meetingDateKey(value){
+  if(value===null||value===undefined||value==='')return '';
+  const raw=String(value).trim();
+  // Date-only values must be compared as calendar dates, without UTC conversion.
+  const m=raw.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/);
+  if(m){const y=m[1],mo=String(Number(m[2])).padStart(2,'0'),d=String(Number(m[3])).padStart(2,'0');return `${y}-${mo}-${d}`;}
+  // Timestamp fallback: use local date parts to avoid toISOString() shifting a day.
+  const dt=new Date(raw);
+  if(Number.isNaN(dt.getTime()))return '';
+  return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;
+}
+function meetingStatusLabel(status){return ({all:'全部狀態',fault:'故障',fixed:'已修復',repair:'維修中'}[status||'all']||'全部狀態');}
+function meetingReportRows(opts){
+  const unitOf=car=>String(units?.[car]||data.find(r=>r.car===car&&r.unit)?.unit||'未指定').trim()||'未指定';
+  const recordUnit=r=>String(r.unit||units?.[r.car]||unitOf(r.car)||'未指定').trim()||'未指定';
+  const activeCars=(cars||[]).filter(c=>!opts.selected.length||opts.selected.includes(unitOf(c)));
+  // Filter each fault record by its own damage date and unit. Do not restrict
+  // records to the current carriage roster: historical/legacy records remain reportable.
+  const rows=(data||[]).filter(r=>{
+    const d=meetingDateKey(r.damageDate)||meetingDateKey(r.createdAt||r.created_at);
+    if(!d||d<opts.start||d>opts.end)return false;
+    if(opts.selected.length&&!opts.selected.includes(recordUnit(r)))return false;
+    const statusFilter=opts.status||'all';
+    if(statusFilter!=='all'&&color(r.status)!==statusFilter)return false;
+    return true;
+  });
+  return {rows,activeCars,unitOf,recordUnit};
+}
+function meetingUnitStatistics(rows,recordUnit){
+  const counts=new Map();
+  rows.forEach(r=>{const code=recordUnit(r);counts.set(code,(counts.get(code)||0)+1);});
+  return [...counts].map(([code,count])=>({code,name:meetingUnitName(code),count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'zh-TW'));
+}
+function meetingSvgBars(items){
+  const max=Math.max(1,...items.map(x=>x.count));
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="${Math.max(90,items.length*34+20)}" viewBox="0 0 720 ${Math.max(90,items.length*34+20)}">${items.map((x,i)=>{const y=10+i*34,w=470*x.count/max;return `<text x="8" y="${y+19}" font-size="15" fill="#173b70">${String(x.name).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</text><rect x="175" y="${y+3}" width="470" height="20" rx="5" fill="#e8eef5"/><rect x="175" y="${y+3}" width="${w}" height="20" rx="5" fill="#4779b6"/><text x="655" y="${y+19}" font-size="14" fill="#173b70">${x.count}</text>`;}).join('')}</svg>`;
+}
+function exportMaintenanceMeetingWord(opts){
+  try{
+    const {rows,recordUnit}=meetingReportRows(opts);
+    const counts={fault:rows.filter(r=>color(r.status)==='fault').length,repair:rows.filter(r=>color(r.status)==='repair').length,fixed:rows.filter(r=>color(r.status)==='fixed').length};
+    const unitStats=meetingUnitStatistics(rows,recordUnit);
+    const topMap=new Map();rows.forEach(r=>{const n=r.equipmentName||((r.assetType==='DK')?getDkCode(r.car):r.car)||'未命名設備';topMap.set(n,(topMap.get(n)||0)+1);});
+    const top=[...topMap].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||String(a.name).localeCompare(String(b.name),'zh-TW')).slice(0,10);
+    const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const statusText=v=>({fault:'故障',repair:'維修中',fixed:'已修復'}[color(v)]||String(v||'未設定'));
+    const sorted=rows.slice().sort((a,b)=>meetingDateKey(a.damageDate||a.createdAt||a.created_at).localeCompare(meetingDateKey(b.damageDate||b.createdAt||b.created_at)));
+    const wordCell='border:1pt solid #000000;mso-border-alt:solid #000000 1pt;padding:5pt 5pt;vertical-align:top;';
+    const detailRows=sorted.map((r,i)=>`<tr style="page-break-inside:avoid;mso-row-margin-left:0"><td class="center" style="${wordCell}text-align:center">${i+1}</td><td style="${wordCell}">${esc(meetingUnitName(recordUnit(r)))}</td><td style="${wordCell}">${esc(r.car||'—')}</td><td style="${wordCell}">${esc(r.equipmentName||r.assetType||'—')}</td><td class="center" style="${wordCell}text-align:center">${esc(meetingDateKey(r.damageDate)||meetingDateKey(r.createdAt||r.created_at)||'—')}</td><td style="${wordCell}overflow-wrap:anywhere;word-break:break-word">${esc(r.desc||r.damage||r.fault||r.description||'—')}</td><td class="center" style="${wordCell}text-align:center"><span class="status ${color(r.status)}">${esc(statusText(r.status))}</span></td></tr>`).join('');
+    const unitRows=unitStats.map((u,i)=>`<tr><td class="center">${i+1}</td><td>${esc(u.name)}</td><td class="num">${u.count}</td><td><div class="bar-track"><div class="bar-fill" style="width:${Math.max(2,Math.round(u.count/Math.max(1,...unitStats.map(x=>x.count))*100))}%"></div></div></td></tr>`).join('');
+    const topRows=top.map((x,i)=>`<tr><td class="center">${i+1}</td><td>${esc(x.name)}</td><td class="num">${x.count}</td></tr>`).join('');
+    const unitLabel=opts.selected.length?opts.selected.map(meetingUnitName).join('、'):'全部單位';
+    const statusLabel=meetingStatusLabel(opts.status);
+    const generated=new Date().toLocaleDateString('zh-TW');
+    const html=`<!doctype html><html><head><meta charset="utf-8"><title>73G 裝備維保會議報告</title><style>
+@page{size:A4;margin:17mm 16mm 18mm 16mm;}
+*{box-sizing:border-box}body{font-family:"Microsoft JhengHei","Noto Sans CJK TC",Arial,sans-serif;color:#26364a;font-size:11pt;line-height:1.55;margin:0;background:#fff}
+.report-header{border-bottom:3px solid #173b70;padding:0 0 12px;margin-bottom:18px}.eyebrow{font-size:9pt;letter-spacing:1.5px;color:#60758e;font-weight:bold}.title{font-size:25pt;line-height:1.25;color:#173b70;font-weight:800;margin:5px 0}.subtitle{font-size:10pt;color:#66788f}.meta{margin:14px 0 20px;padding:10px 13px;background:#f2f5f9;border-left:4px solid #4779b6;font-size:9.5pt;color:#43556b}
+h2{font-size:15pt;color:#173b70;border-left:5px solid #4779b6;padding:3px 0 3px 10px;margin:22px 0 10px;page-break-after:avoid}h3{font-size:11.5pt;color:#274d78;margin:14px 0 7px}
+.kpis{width:100%;border-collapse:separate;border-spacing:7px 0;margin:8px -7px 18px}.kpis td{width:25%;border:1px solid #000!important;mso-border-alt:solid #000 0.75pt;background:#f7f9fc;border-radius:6px;padding:11px 8px;text-align:center}.kpi-label{font-size:9pt;color:#64758a}.kpi-value{font-size:23pt;line-height:1.2;font-weight:800;color:#173b70;margin-top:3px}.kpi-value.red{color:#b42332}.kpi-value.amber{color:#a66a00}.kpi-value.green{color:#16804a}
+table.data{border-collapse:collapse;border-spacing:0;width:100%;font-size:9.5pt;margin:8px 0 16px;table-layout:fixed;border:1pt solid #000000;mso-table-lspace:0pt;mso-table-rspace:0pt;mso-border-insideh:solid #000000 1pt;mso-border-insidev:solid #000000 1pt;}
+table.data thead{display:table-header-group;}
+table.data tr{page-break-inside:avoid;mso-row-margin-left:0;}
+table.data th,table.data td{border:1pt solid #000000!important;mso-border-alt:solid #000000 1pt;border-top:1pt solid #000000!important;border-right:1pt solid #000000!important;border-bottom:1pt solid #000000!important;border-left:1pt solid #000000!important;}
+table.data th{background:#173b70;color:#fff;font-weight:700;text-align:left;padding:7px 6px;vertical-align:middle;}
+table.data td{padding:5pt 5pt;vertical-align:top;overflow-wrap:anywhere;}
+table.data tr:nth-child(even) td{background:#f7f9fc}
+.detail-table{border:1.2pt solid #000000!important;mso-border-alt:solid #000000 1pt;border-collapse:collapse;border-spacing:0;}
+.detail-table th,.detail-table td{border:1pt solid #000000!important;mso-border-alt:solid #000000 1pt;}
+.detail-table tr{page-break-inside:avoid;}
+.center{text-align:center!important}.num{text-align:right!important;font-weight:700;font-variant-numeric:tabular-nums}.bar-track{height:10px;background:#e8eef5;border-radius:6px;min-width:90px}.bar-fill{height:10px;background:#4779b6;border-radius:6px}.status{display:inline-block;padding:2px 7px;border-radius:10px;font-size:8.5pt;font-weight:bold;white-space:nowrap}.status.fault{background:#fdebed;color:#a51f2b}.status.repair{background:#fff3d8;color:#875600}.status.fixed{background:#e4f5ec;color:#12643a}.summary-note{padding:10px 12px;background:#f5f8fc;border:1px solid #dce5ef;border-radius:5px;font-size:9.5pt;color:#50647b}.small{font-size:9pt;color:#64758a}.section-break{page-break-before:always}.detail-table{font-size:8.5pt!important}.detail-table th,.detail-table td{padding:5px!important}.footer{border-top:1px solid #d6e0eb;margin-top:22px;padding-top:7px;color:#8190a2;font-size:8pt;text-align:center}
+</style></head><body>
+<div class="report-header"><div class="eyebrow">73G EQUIPMENT MAINTENANCE</div><div class="title">裝備維保會議報告</div><div class="subtitle">設備損壞情形暨維修狀態彙整</div></div>
+<div class="meta"><b>統計期間：</b>${esc(opts.start)} 至 ${esc(opts.end)}　　<b>統計單位：</b>${esc(unitLabel)}<br><b>匯出狀態：</b>${esc(statusLabel)}　　<b>報告產出日期：</b>${esc(generated)}<br><b>統計口徑：</b>依裝備損壞日期、單位及所選目前狀態篩選</div>
+<h2>一、設備損壞狀況摘要</h2><table class="kpis"><tr><td><div class="kpi-label">符合篩選紀錄總數</div><div class="kpi-value">${rows.length}</div></td><td><div class="kpi-label">故障</div><div class="kpi-value red">${counts.fault}</div></td><td><div class="kpi-label">維修中</div><div class="kpi-value amber">${counts.repair}</div></td><td><div class="kpi-label">已修復</div><div class="kpi-value green">${counts.fixed}</div></td></tr></table>
+<div class="summary-note">本次統計共納入 <b>${rows.length}</b> 筆符合日期、單位及「${esc(statusLabel)}」條件的紀錄。狀態為報告產出當下系統所記錄的狀態。</div>
+<h2>二、各單位故障數量</h2><p class="small">依統計期間內故障紀錄筆數排序；單位名稱採正式中文名稱。</p><table class="data"><tr><th style="width:9%">排名</th><th style="width:22%">單位</th><th style="width:15%">故障件數</th><th>數量比較</th></tr>${unitRows||'<tr><td colspan="4" class="center">統計期間無符合條件的紀錄</td></tr>'}</table>
+<h2>三、設備故障排行榜 TOP 10</h2><table class="data"><tr><th style="width:12%">排名</th><th>設備名稱／編號</th><th style="width:22%">故障紀錄數</th></tr>${topRows||'<tr><td colspan="3" class="center">統計期間無符合條件的紀錄</td></tr>'}</table>
+<div class="section-break"></div><h2>四、故障紀錄明細</h2><p class="small">以下依損壞日期排序，列出本次報告範圍內的故障紀錄。</p><table class="data detail-table" border="1" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;border-spacing:0;border:1pt solid #000000;mso-border-insideh:solid #000000 1pt;mso-border-insidev:solid #000000 1pt;table-layout:fixed;"><thead style="display:table-header-group;"><tr style="page-break-inside:avoid;"><th style="width:5%;border:1pt solid #000000;mso-border-alt:solid #000000 1pt;">序號</th><th style="width:12%;border:1pt solid #000000;mso-border-alt:solid #000000 1pt;">單位</th><th style="width:12%;border:1pt solid #000000;mso-border-alt:solid #000000 1pt;">車廂</th><th style="width:16%;border:1pt solid #000000;mso-border-alt:solid #000000 1pt;">設備</th><th style="width:13%;border:1pt solid #000000;mso-border-alt:solid #000000 1pt;">損壞日期</th><th style="border:1pt solid #000000;mso-border-alt:solid #000000 1pt;">損壞情形</th><th style="width:10%;border:1pt solid #000000;mso-border-alt:solid #000000 1pt;">目前狀態</th></tr></thead><tbody>${detailRows||'<tr><td colspan="7" class="center" style="border:1pt solid #000000;mso-border-alt:solid #000000 1pt;">統計期間無符合條件的紀錄</td></tr>'}</tbody></table>
+<p class="small">備註：本報告依系統現有故障紀錄及目前狀態彙整；「故障／維修中／已修復」代表報告產出時的目前狀態，並非過去日期的狀態快照。</p><div class="footer">73G 裝備維保管理系統｜維保會議資料</div></body></html>`;
+    downloadBlob('\ufeff'+html,'application/msword;charset=utf-8',`73G_Maintenance_Meeting_${opts.start}_${opts.end}_${opts.status||'all'}.doc`);
+  }catch(err){console.error(err);alert('維保會議 Word 報告產生失敗：'+(err?.message||err));}
+}
+async function exportMaintenanceMeetingPpt(opts){
+  try{
+    const {rows,recordUnit}=meetingReportRows(opts);
+    const counts={fault:rows.filter(r=>color(r.status)==='fault').length,repair:rows.filter(r=>color(r.status)==='repair').length,fixed:rows.filter(r=>color(r.status)==='fixed').length};
+    const unitStats=meetingUnitStatistics(rows,recordUnit);
+    const topMap=new Map();rows.forEach(r=>{const n=r.equipmentName||((r.assetType==='DK')?getDkCode(r.car):r.car)||'未命名設備';topMap.set(n,(topMap.get(n)||0)+1);});
+    const top=[...topMap].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||String(a.name).localeCompare(String(b.name),'zh-TW')).slice(0,10);
+    const sorted=rows.slice().sort((a,b)=>meetingDateKey(a.damageDate||a.createdAt||a.created_at).localeCompare(meetingDateKey(b.damageDate||b.createdAt||b.created_at)));
+    let Pptx=window.PptxGenJS||window.pptxgen;
+    if(!Pptx){await new Promise((resolve,reject)=>{const sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js';sc.onload=resolve;sc.onerror=()=>reject(new Error('無法載入 PowerPoint 元件，請確認網路連線。'));document.head.append(sc);});Pptx=window.PptxGenJS||window.pptxgen;}
+    const pptx=new Pptx();pptx.layout='LAYOUT_WIDE';pptx.author='73G';pptx.subject='裝備維保會議報告';pptx.title='73G 裝備維保會議報告';pptx.company='73G';pptx.lang='zh-TW';
+    const C={navy:'173B70',blue:'4779B6',pale:'F2F5F9',paleBlue:'EAF1F8',ink:'26364A',muted:'66788F',line:'D8E2ED',red:'B42332',amber:'A66A00',green:'16804A',white:'FFFFFF'};
+    const font='Microsoft JhengHei';
+    const addFooter=(sl,n)=>{sl.addShape(pptx.ShapeType.line,{x:.55,y:7.12,w:12.2,h:0,line:{color:C.line,width:1}});sl.addText('73G 裝備維保管理系統｜維保會議資料',{x:.6,y:7.18,w:8,h:.16,fontFace:font,fontSize:8,color:C.muted,margin:0});sl.addText(String(n),{x:12.1,y:7.16,w:.5,h:.18,fontFace:font,fontSize:8,color:C.muted,align:'right',margin:0});};
+    const addTitle=(sl,title,subtitle,n)=>{sl.background={color:'F7F9FC'};sl.addShape(pptx.ShapeType.rect,{x:0,y:0,w:13.333,h:.12,line:{color:C.navy,transparency:100},fill:{color:C.navy}});sl.addText(title,{x:.62,y:.38,w:12.05,h:.48,fontFace:font,fontSize:23,bold:true,color:C.navy,margin:0,breakLine:false});if(subtitle)sl.addText(subtitle,{x:.65,y:.96,w:12,h:.28,fontFace:font,fontSize:10.5,color:C.muted,margin:0});addFooter(sl,n);};
+    const addKpi=(sl,x,label,value,color)=>{sl.addShape(pptx.ShapeType.roundRect,{x,y:2.05,w:2.85,h:1.45,rectRadius:.08,fill:{color:C.white},line:{color:C.line,width:1}});sl.addText(label,{x:x+.12,y:2.28,w:2.61,h:.28,fontFace:font,fontSize:12,color:C.muted,align:'center',margin:0});sl.addText(String(value),{x:x+.12,y:2.68,w:2.61,h:.55,fontFace:font,fontSize:30,bold:true,color,align:'center',margin:0});};
+    const unitLabel=opts.selected.length?opts.selected.map(meetingUnitName).join('、'):'全部單位';
+    const statusLabel=meetingStatusLabel(opts.status);
+    // 1. Cover
+    let sl=pptx.addSlide();sl.background={color:C.navy};sl.addShape(pptx.ShapeType.rect,{x:.72,y:.85,w:.12,h:4.9,line:{color:'78A6D8',transparency:100},fill:{color:'78A6D8'}});sl.addText('73G EQUIPMENT MAINTENANCE',{x:1.15,y:1.45,w:10.8,h:.35,fontFace:font,fontSize:13,bold:true,charSpacing:2,color:'BFD2E8',margin:0});sl.addText('裝備維保會議報告',{x:1.12,y:2.15,w:10.9,h:.9,fontFace:font,fontSize:32,bold:true,color:C.white,margin:0});sl.addText('設備損壞情形暨維修狀態彙整',{x:1.16,y:3.18,w:10.5,h:.4,fontFace:font,fontSize:17,color:'D7E3F0',margin:0});sl.addShape(pptx.ShapeType.line,{x:1.15,y:4.05,w:10.4,h:0,line:{color:'6D8EB6',transparency:15,width:1.2}});sl.addText(`統計期間　${opts.start} 至 ${opts.end}`,{x:1.16,y:4.38,w:10.5,h:.35,fontFace:font,fontSize:15,color:C.white,margin:0});sl.addText(`統計單位　${unitLabel}`,{x:1.16,y:4.88,w:10.5,h:.35,fontFace:font,fontSize:13,color:'D7E3F0',margin:0});sl.addText(`匯出狀態　${statusLabel}`,{x:1.16,y:5.27,w:10.5,h:.3,fontFace:font,fontSize:12,color:'D7E3F0',margin:0});sl.addText(`報告日期　${new Date().toLocaleDateString('zh-TW')}`,{x:1.16,y:5.68,w:10.5,h:.3,fontFace:font,fontSize:11,color:'BFD2E8',margin:0});
+    // 2. Summary
+    sl=pptx.addSlide();addTitle(sl,'一、設備損壞狀況摘要',`統計期間內損壞紀錄｜匯出狀態：${statusLabel}`,2);addKpi(sl,.65,'故障紀錄總數',rows.length,C.navy);addKpi(sl,3.82,'故障',counts.fault,C.red);addKpi(sl,6.99,'維修中',counts.repair,C.amber);addKpi(sl,10.16,'已修復',counts.fixed,C.green);sl.addShape(pptx.ShapeType.roundRect,{x:.85,y:4.25,w:11.65,h:1.05,rectRadius:.06,fill:{color:C.pale},line:{color:C.line,width:1}});sl.addText(`統計區間：${opts.start} 至 ${opts.end}`,{x:1.12,y:4.53,w:5.2,h:.28,fontFace:font,fontSize:13,bold:true,color:C.ink,margin:0});sl.addText(`單位範圍：${unitLabel}`,{x:6.35,y:4.53,w:5.7,h:.28,fontFace:font,fontSize:13,color:C.ink,margin:0});sl.addText(`匯出狀態：${statusLabel}`,{x:1.12,y:4.92,w:5.2,h:.28,fontFace:font,fontSize:12,bold:true,color:C.ink,margin:0});sl.addText('註：狀態為目前系統紀錄，不代表所選期間內曾經歷的歷史狀態。',{x:.9,y:5.62,w:11.4,h:.25,fontFace:font,fontSize:9,color:C.muted,margin:0});
+    // 3. Unit comparison
+    sl=pptx.addSlide();addTitle(sl,'二、各單位故障數量比較','依統計期間內故障紀錄筆數排序；單位名稱以正式中文呈現',3);const max=Math.max(1,...unitStats.map(x=>x.count));const shownUnits=unitStats.length?unitStats:[{name:'無符合紀錄',count:0}];shownUnits.slice(0,12).forEach((u,i)=>{const y=1.55+i*.43;sl.addText(u.name,{x:.85,y,w:1.65,h:.25,fontFace:font,fontSize:12,bold:true,color:C.ink,margin:0});sl.addShape(pptx.ShapeType.roundRect,{x:2.65,y:y+.015,w:7.55,h:.19,rectRadius:.04,fill:{color:'E6ECF3'},line:{color:'E6ECF3'}});if(u.count)sl.addShape(pptx.ShapeType.roundRect,{x:2.65,y:y+.015,w:7.55*u.count/max,h:.19,rectRadius:.04,fill:{color:C.blue},line:{color:C.blue}});sl.addText(String(u.count),{x:10.45,y:y-.02,w:.8,h:.25,fontFace:font,fontSize:12,bold:true,color:C.navy,margin:0});});
+    // 4. Equipment ranking
+    sl=pptx.addSlide();addTitle(sl,'三、設備故障排行榜 TOP 10','依統計期間內設備故障紀錄筆數排序',4);if(!top.length){sl.addText('統計期間無符合條件的故障紀錄',{x:1,y:2.1,w:10.8,h:.5,fontFace:font,fontSize:18,color:C.muted,align:'center'});}else{top.forEach((item,i)=>{const col=i<5?0:1,row=i%5,x=.85+col*6.15,y=1.55+row*.88;sl.addShape(pptx.ShapeType.roundRect,{x,y,w:5.55,h:.65,rectRadius:.06,fill:{color:C.white},line:{color:C.line,width:1}});sl.addText(String(i+1).padStart(2,'0'),{x:x+.18,y:y+.15,w:.55,h:.28,fontFace:font,fontSize:15,bold:true,color:i<3?C.blue:C.muted,margin:0});sl.addText(String(item.name),{x:x+.88,y:y+.12,w:3.55,h:.3,fontFace:font,fontSize:12,bold:true,color:C.ink,margin:0,fit:'shrink'});sl.addText(`${item.count} 件`,{x:x+4.35,y:y+.15,w:.95,h:.25,fontFace:font,fontSize:12,bold:true,color:C.navy,align:'right',margin:0});});}
+    // 5. Status distribution
+    sl=pptx.addSlide();addTitle(sl,'四、故障狀態分布','統計期間內紀錄目前狀態；非歷史日期狀態快照',5);if(rows.length){sl.addChart(pptx.ChartType.doughnut,[{name:'案件數',labels:['故障','維修中','已修復'],values:[counts.fault,counts.repair,counts.fixed]}],{x:.9,y:1.55,w:5.3,h:4.7,showLegend:true,showValue:true,showPercent:true,showTitle:false,showCategoryName:true,chartColors:['B42332','D99A25','16804A'],fontFace:font,fontSize:12,showLeaderLines:true});}else{sl.addText('統計期間無符合條件的故障紀錄',{x:1,y:2.2,w:10.5,h:.5,fontFace:font,fontSize:18,color:C.muted,align:'center'});}const statusCards=[{t:'故障',v:counts.fault,c:C.red},{t:'維修中',v:counts.repair,c:C.amber},{t:'已修復',v:counts.fixed,c:C.green}];statusCards.forEach((x,i)=>{const y=2+i*1.05;sl.addShape(pptx.ShapeType.roundRect,{x:7,y,w:4.5,h:.75,rectRadius:.06,fill:{color:C.white},line:{color:C.line,width:1}});sl.addText(x.t,{x:7.25,y:y+.22,w:2,h:.25,fontFace:font,fontSize:13,color:C.ink,margin:0});sl.addText(String(x.v),{x:10.1,y:y+.14,w:1,h:.35,fontFace:font,fontSize:20,bold:true,color:x.c,align:'right',margin:0});});
+    // 6+. Fault details, 12 rows per slide for readable type
+    const pageSize=12;const pages=Math.max(1,Math.ceil(sorted.length/pageSize));for(let page=0;page<pages;page++){sl=pptx.addSlide();addTitle(sl,page===0?'五、故障紀錄明細':`五、故障紀錄明細（續 ${page+1}）`,`依損壞日期排序｜第 ${page+1} / ${pages} 頁`,6+page);const batch=sorted.slice(page*pageSize,(page+1)*pageSize);const body=batch.map((r,i)=>[String(page*pageSize+i+1),meetingUnitName(recordUnit(r)),String(r.car||'—'),String(r.equipmentName||r.assetType||'—'),meetingDateKey(r.damageDate)||meetingDateKey(r.createdAt||r.created_at)||'—',String(r.desc||r.damage||r.fault||r.description||'—'),({fault:'故障',repair:'維修中',fixed:'已修復'}[color(r.status)]||String(r.status||'未設定'))]);if(body.length){sl.addTable([[{text:'序號',options:{bold:true}},{text:'單位',options:{bold:true}},{text:'車廂',options:{bold:true}},{text:'設備',options:{bold:true}},{text:'損壞日期',options:{bold:true}},{text:'損壞情形',options:{bold:true}},{text:'目前狀態',options:{bold:true}}],...body],{x:.55,y:1.5,w:12.2,h:5.25,colW:[.55,1.05,1.05,1.65,1.25,4.55,1.55],rowH:.39,border:{type:'solid',color:C.line,pt:.7},fill:C.white,color:C.ink,fontFace:font,fontSize:9.5,margin:.07,breakLine:false,autoFit:false, valign:'mid',paraSpaceAfterPt:2, ...( { } ) ,bold:false, ...( { } ) ,});}else{sl.addText('統計期間無符合條件的故障紀錄',{x:1,y:2.2,w:10.5,h:.5,fontFace:font,fontSize:18,color:C.muted,align:'center'});}}
+    await pptx.writeFile({fileName:`73G_Maintenance_Meeting_${opts.start}_${opts.end}_${opts.status||'all'}.pptx`});
+  }catch(err){console.error(err);alert('維保會議 PowerPoint 產生失敗：'+(err?.message||err));}
+}
+
 </script>
 
 
