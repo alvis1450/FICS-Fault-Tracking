@@ -411,7 +411,29 @@ body.compact-density #progressTable tbody select{height:36px!important}
  .mobile-basic-filters span{display:block;margin-top:4px;}
  .mobile-basic-filters select{display:block;width:100%;max-width:100%;height:38px;border:1px solid #ccdceb;border-radius:8px;padding:5px;color:#204873;background:white;font:600 12px 'Microsoft JhengHei',Arial,sans-serif;}
 }
-</style></head><body><header class="top"><div><h1>▣ FICS車廂更新進度管理 <span class="en-sub">FICS Carriage Update Status</span></h1><p>車廂更新狀態管理</p></div><div class="top-actions"><button id="addProject">＋ 新增項目</button><button id="import73g" title="從 73G 的 JSON 備份匯入單位與車號，不會覆蓋更新狀態">匯入資料</button><input id="source73g" type="file" accept=".json,application/json" hidden><button id="historyBtn" type="button">操作紀錄</button><button id="downloadReport" type="button" title="產生適合主管檢閱的統計報告，可列印或另存 PDF">▤ 匯出報告</button><button id="downloadCsv" title="下載 CSV，可用 Excel 開啟">匯出 Excel</button><button id="downloadJson">備份資料</button><button id="uploadJson" title="匯入本系統備份，將覆蓋目前資料">匯入備份</button><input type="file" accept="application/json,.json" id="file" hidden></div></header><main class="container"><section class="stats"><div class="stat"><span>車廂數量 / Total</span><strong id="total">0</strong></div><div class="stat green"><span>已完成車廂 / Completed</span><strong id="done">0</strong></div><div class="stat orange"><span>未完成車廂 / Pending</span><strong id="todo">0</strong></div><div class="stat"><span>項目完成率 / Progress</span><strong id="rate">0%</strong></div></section><section class="panel"><div class="bar"><div class="tools"><input id="search" placeholder="🔎 搜尋單位、車號、車廂"><select id="unitFilter" aria-label="依單位篩選"><option value="all">全部單位 / All Units</option></select><select id="itemFilter" aria-label="更新項目"><option value="all">全部更新項目</option></select><select id="itemStatusFilter" aria-label="項目狀態"><option value="all">全部完成狀態</option><option value="done">已完成</option><option value="no">未完成</option><option value="empty">未記錄</option><option value="pending">尚未完成（含未記錄）</option></select><button id="addCar">＋ 新增車廂</button></div></div><section class="project-summary" id="projectSummary" aria-label="各更新項目完成進度"></section><div class="batch-toolbar"><label class="select-all"><input type="checkbox" id="selectAllVisible"> 勾選目前篩選車廂</label><span id="selectedCount">已選 0 台</span><select id="batchProject" aria-label="批次更新項目"></select><select id="batchStatus" aria-label="批次狀態"><option value="done">✓ 已完成</option><option value="no">✕ 未完成</option><option value="">— 未記錄</option></select><button id="applyBatch" type="button">套用到勾選車廂</button><button id="clearSelection" type="button">清除勾選</button><button id="densityToggle" type="button">緊湊模式</button></div><div id="mobileBasicFilters" class="mobile-basic-filters" aria-label="基本欄位篩選"></div><div class="scroll"><table id="progressTable"><colgroup id="columnWidths"></colgroup><thead id="thead"></thead><tbody id="tbody"></tbody></table></div></section></main><div class="toast" id="toast"></div><dialog id="historyDialog" class="history-dialog"><div class="history-header"><h2>操作歷史紀錄</h2><button id="closeHistory" type="button">關閉 ×</button></div><p>記錄車廂更新狀態的修改，資料儲存在目前瀏覽器中。</p><div id="historyList" class="history-list"></div><div class="history-bottom"><button id="exportHistory" type="button">匯出操作紀錄 CSV</button></div></dialog><datalist id="vehicle-list"></datalist><script>
+</style>
+<style id="fics-master-data-style">
+.master-data-dialog{width:min(1120px,calc(100vw - 24px));max-width:1120px;max-height:90vh;padding:0;border:1px solid #d5e1ef;border-radius:18px;color:#17385f;box-shadow:0 24px 80px #102b5350;overflow:hidden}
+.master-data-dialog::backdrop{background:#081c35a8;backdrop-filter:blur(2px)}
+.master-data-header{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:18px 22px;background:linear-gradient(110deg,#173b70,#28568d);color:#fff}
+.master-data-header h2{margin:0;font-size:21px}.master-data-header p{margin:5px 0 0;color:#dce8f6;font-size:12px;line-height:1.5}
+.master-data-header button{flex:0 0 auto;background:#ffffff18;color:#fff;border-color:#ffffff55}
+.master-data-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:16px;max-height:calc(90vh - 145px);overflow:auto;background:#f4f7fb}
+.master-card{min-width:0;padding:14px;background:#fff;border:1px solid #dce5ef;border-radius:13px;box-shadow:0 2px 8px #173b7008}
+.master-card-wide{grid-column:1/-1}.master-card-title{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:11px}
+.master-card-title h3{margin:0;color:#173e70;font-size:16px}.master-count{font-size:11px;font-weight:700;color:#627b98;background:#edf3f9;border-radius:20px;padding:5px 9px;white-space:nowrap}
+.master-add-form{display:flex;gap:8px;margin-bottom:10px}.master-add-form input,.master-search{height:39px;min-width:0;width:100%;border:1px solid #cbd9e9;border-radius:9px;padding:0 11px;font-size:13px}
+.master-add-form button{flex:0 0 auto;height:39px;padding:0 12px;background:#1d4d83;color:#fff;border-color:#1d4d83;font-size:12px;white-space:nowrap}
+.master-list{display:flex;flex-direction:column;gap:7px;max-height:34vh;overflow:auto;padding-right:3px}.master-carriage-list{max-height:31vh}
+.master-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 10px;border:1px solid #e3eaf2;border-radius:9px;background:#fbfcfe;min-width:0}
+.master-item-main{display:flex;flex-direction:column;gap:3px;min-width:0}.master-item-main strong{font-size:13px;color:#173d6c;overflow-wrap:anywhere}.master-item-main small{font-size:11px;color:#72869f;line-height:1.4}
+.master-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex:0 0 auto;min-width:0}.master-row-actions select{height:34px;max-width:180px;border:1px solid #ccd9e8;border-radius:8px;padding:0 7px;font-size:11px;background:#fff}
+.master-row-actions button{height:34px;padding:0 10px;font-size:11px;white-space:nowrap}.master-delete{color:#a52b38;border-color:#e7c5c9;background:#fff8f8}.master-delete:hover{background:#fff0f1}
+.master-empty{padding:18px;text-align:center;color:#8092a8;font-size:12px;border:1px dashed #d5e0ec;border-radius:9px}
+.master-hint{font-size:11px;color:#7488a1;line-height:1.55;margin:8px 0 0}
+@media(max-width:700px){.master-data-grid{grid-template-columns:1fr;padding:10px}.master-card-wide{grid-column:auto}.master-data-header{padding:14px}.master-data-header h2{font-size:18px}.master-row{align-items:flex-start;flex-direction:column}.master-row-actions{width:100%;justify-content:flex-start;flex-wrap:wrap}.master-row-actions select{flex:1;max-width:none}}
+</style>
+</head><body><header class="top"><div><h1>▣ FICS車廂更新進度管理 <span class="en-sub">FICS Carriage Update Status</span></h1><p>車廂更新狀態管理</p></div><div class="top-actions"><button id="addProject">＋ 新增項目</button><button id="import73g" title="從 73G 的 JSON 備份匯入單位與車號，不會覆蓋更新狀態">匯入資料</button><input id="source73g" type="file" accept=".json,application/json" hidden><button id="historyBtn" type="button">操作紀錄</button><button id="downloadReport" type="button" title="產生適合主管檢閱的統計報告，可列印或另存 PDF">▤ 匯出報告</button><button id="downloadCsv" title="下載 CSV，可用 Excel 開啟">匯出 Excel</button><button id="downloadJson">備份資料</button><button id="uploadJson" title="匯入本系統備份，將覆蓋目前資料">匯入備份</button><input type="file" accept="application/json,.json" id="file" hidden></div></header><main class="container"><section class="stats"><div class="stat"><span>車廂數量 / Total</span><strong id="total">0</strong></div><div class="stat green"><span>已完成車廂 / Completed</span><strong id="done">0</strong></div><div class="stat orange"><span>未完成車廂 / Pending</span><strong id="todo">0</strong></div><div class="stat"><span>項目完成率 / Progress</span><strong id="rate">0%</strong></div></section><section class="panel"><div class="bar"><div class="tools"><input id="search" placeholder="🔎 搜尋單位、車號、車廂"><select id="unitFilter" aria-label="依單位篩選"><option value="all">全部單位 / All Units</option></select><select id="itemFilter" aria-label="更新項目"><option value="all">全部更新項目</option></select><select id="itemStatusFilter" aria-label="項目狀態"><option value="all">全部完成狀態</option><option value="done">已完成</option><option value="no">未完成</option><option value="empty">未記錄</option><option value="pending">尚未完成（含未記錄）</option></select><button id="addCar">＋ 新增車廂</button></div></div><section class="project-summary" id="projectSummary" aria-label="各更新項目完成進度"></section><div class="batch-toolbar"><label class="select-all"><input type="checkbox" id="selectAllVisible"> 勾選目前篩選車廂</label><span id="selectedCount">已選 0 台</span><select id="batchProject" aria-label="批次更新項目"></select><select id="batchStatus" aria-label="批次狀態"><option value="done">✓ 已完成</option><option value="no">✕ 未完成</option><option value="">— 未記錄</option></select><button id="applyBatch" type="button">套用到勾選車廂</button><button id="clearSelection" type="button">清除勾選</button><button id="densityToggle" type="button">緊湊模式</button></div><div id="mobileBasicFilters" class="mobile-basic-filters" aria-label="基本欄位篩選"></div><div class="scroll"><table id="progressTable"><colgroup id="columnWidths"></colgroup><thead id="thead"></thead><tbody id="tbody"></tbody></table></div></section></main><div class="toast" id="toast"></div><dialog id="historyDialog" class="history-dialog"><div class="history-header"><h2>操作歷史紀錄</h2><button id="closeHistory" type="button">關閉 ×</button></div><p>記錄車廂更新狀態的修改，資料儲存在目前瀏覽器中。</p><div id="historyList" class="history-list"></div><div class="history-bottom"><button id="exportHistory" type="button">匯出操作紀錄 CSV</button></div></dialog><datalist id="vehicle-list"></datalist><script>
 const UNIT_OPTIONS=["1C","2C","3C","4C","73G-HC","HQ","STC"];
 const VEHICLE_OPTIONS=["軍2-24467", "軍2-24481", "軍2-24485", "軍2-24486", "軍2-24493", "軍2-24580", "軍2-24584", "軍2-24585", "軍2-24586", "軍2-24588", "軍2-24594", "軍2-24596", "軍2-24641", "軍2-24587", "軍2-24590", "軍2-24591", "軍2-24477", "軍2-24480", "軍2-24581", "軍2-22988", "軍2-24640", "軍2-22712", "軍2-24582", "軍2-22777", "軍2-24495", "軍2-24497", "軍2-24441", "軍2-22711", "軍2-24483", "軍2-24597", "軍2-24489", "軍2-24577", "軍2-24479", "軍2-24544", "軍2-24474", "軍2-24445", "軍2-24554", "軍2-24556", "軍2-24446", "軍2-24502", "軍2-24434", "軍2-24567", "軍2-24563", "軍2-24452", "軍2-24454", "軍2-24589", "軍2-24620", "軍2-24424", "軍2-24612", "軍2-24656", "軍2-24605", "軍2-24659", "軍2-24490", "軍2-24642", "軍2-24655", "軍2-24606", "軍2-24664", "軍2-24460", "軍2-24651", "軍2-24645", "軍2-24458", "軍2-22747", "軍2-24595", "軍2-24653", "軍2-24662", "軍2-24647", "軍2-24633", "軍2-24637", "軍2-22717", "軍2-23826", "軍2-24629", "軍2-24631", "軍2-22740", "軍2-24630", "軍2-24507", "軍2-22834", "軍2-24592", "軍2-24593", "軍2-24583", "軍2-24498", "軍2-24602", "軍2-22705", "軍2-24636", "軍2-24450"];
 const CARS=["CN-D-301",...Array.from({length:77},(_,i)=>`CN-B-${302+i}`),"NMS-381","NMS-382","NMS-383","NMS-384","SSS-391","SSS-392","SSS-393","SSS-394"];
@@ -687,7 +709,147 @@ $('downloadCsv').onclick=()=>{
 // Original backup imports the core data fields only. Restore optional history from the JSON backup.
 refreshProjectFilter();render();
 
-</script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</script>
+<script>
+/* FICS master-data management add-on. Existing UI handlers remain in place. */
+(function(){
+'use strict';
+const unique=list=>[...new Set((list||[]).map(v=>String(v??'').trim()).filter(Boolean))];
+function normalizeMasterData(target=data){
+ target.units=unique([...(Array.isArray(target.units)?target.units:UNIT_OPTIONS),...(target.cars||[]).map(c=>c.unit)]);
+ target.vehicles=unique([...(Array.isArray(target.vehicles)?target.vehicles:VEHICLE_OPTIONS),...(target.customVehicles||[]),...(target.cars||[]).map(c=>c.vehicle)]);
+ target.customVehicles=unique(target.customVehicles||[]);
+ target.projects=Array.isArray(target.projects)?target.projects:[];
+ target.cars=Array.isArray(target.cars)?target.cars:[];
+ target.history=Array.isArray(target.history)?target.history:[];
+ return target;
+}
+normalizeMasterData(data);
+window.normalizeFicsMasterData=normalizeMasterData;
+
+// Extend the existing selectors to use centrally managed lists.
+vehicleOptions=function(current){
+ const items=unique([...(data.vehicles||[]),...(data.customVehicles||[]),...data.cars.map(c=>c.vehicle)]);
+ return '<option value="">選擇車號</option>'+items.map(v=>`<option value="${esc(v)}" ${current===v?'selected':''}>${esc(v)}</option>`).join('')+'<option value="__custom__">＋ 手動新增車號…</option>';
+};
+refreshUnits=function(){
+ const el=$('unitFilter'),before=el.value,items=unique([...(data.units||[]),...data.cars.map(c=>c.unit)]);
+ el.innerHTML='<option value="all">全部單位 / All Units</option>'+items.map(u=>`<option value="${esc(u)}">${esc(u)}</option>`).join('');
+ el.value=items.includes(before)?before:'all';
+};
+const originalRenderBody=renderBody;
+renderBody=function(){
+ originalRenderBody();
+ document.querySelectorAll('#tbody select[data-field="unit"]').forEach(el=>{
+  const row=el.closest('tr'),car=row&&data.cars[Number(row.dataset.index)],current=car?car.unit:el.value;
+  el.innerHTML='<option value="">選擇單位</option>'+(data.units||[]).map(u=>`<option value="${esc(u)}">${esc(u)}</option>`).join('');
+  el.value=current||'';
+ });
+};
+const originalRender=render;
+render=function(){normalizeMasterData(data);originalRender();};
+
+// Add the management entry without changing the original header markup.
+const topActions=document.querySelector('.top-actions');
+const openButton=document.createElement('button');openButton.type='button';openButton.id='masterDataBtn';openButton.textContent='基本資料管理';openButton.title='集中新增、刪除及維護單位、車號與車廂編號';
+topActions.insertBefore(openButton,topActions.firstChild);
+
+const dialog=document.createElement('dialog');dialog.id='masterDataDialog';dialog.className='master-data-dialog';
+dialog.innerHTML=`
+ <div class="master-data-header"><div><h2>基本資料管理</h2><p>集中維護單位、車號及車廂編號。資料異動會沿用原系統儲存及雲端同步機制。</p></div><button id="closeMasterData" type="button">關閉 ×</button></div>
+ <div class="master-data-grid">
+  <section class="master-card"><div class="master-card-title"><h3>單位管理</h3><span class="master-count" id="unitMasterCount"></span></div><form id="addUnitForm" class="master-add-form"><input id="newUnit" maxlength="40" placeholder="輸入新單位名稱" required><button type="submit">＋ 新增單位</button></form><div id="unitMasterList" class="master-list"></div><p class="master-hint">若單位仍有車廂使用，請先選擇新單位或「未指定」，再執行改派並刪除。</p></section>
+  <section class="master-card"><div class="master-card-title"><h3>車號管理</h3><span class="master-count" id="vehicleMasterCount"></span></div><form id="addVehicleForm" class="master-add-form"><input id="newVehicle" maxlength="60" placeholder="輸入新車號" required><button type="submit">＋ 新增車號</button></form><div id="vehicleMasterList" class="master-list"></div><p class="master-hint">刪除前會檢查使用中的車廂，避免留下無法辨識的配對。</p></section>
+  <section class="master-card master-card-wide"><div class="master-card-title"><h3>車廂編號管理</h3><span class="master-count" id="carriageMasterCount"></span></div><form id="addCarriageForm" class="master-add-form"><input id="newCarriage" maxlength="60" placeholder="輸入新車廂編號，例如 CN-B-379" required><button type="submit">＋ 新增車廂</button></form><input id="carriageSearch" class="master-search" placeholder="搜尋車廂編號、單位或車號"><div id="carriageMasterList" class="master-list master-carriage-list" style="margin-top:9px"></div><p class="master-hint">刪除車廂會移除該車廂目前的進度資料；既有操作歷史紀錄會保留。刪除前請先備份。</p></section>
+ </div>`;
+document.body.appendChild(dialog);
+
+function addManagedValue(kind){
+ const isUnit=kind==='unit',input=$(isUnit?'newUnit':'newVehicle'),value=input.value.trim();
+ if(!value)return;
+ const list=isUnit?data.units:data.vehicles;
+ if(list.includes(value))return alert(`「${value}」已存在，請勿重複新增。`);
+ list.push(value);
+ if(!isUnit&&!VEHICLE_OPTIONS.includes(value)&&!data.customVehicles.includes(value))data.customVehicles.push(value);
+ save();render();renderMasterData();input.value='';toast(`已新增${isUnit?'單位':'車號'}：${value}`);
+}
+function addCarriageRecord(value){
+ const id=value.trim();if(!id)return false;
+ if(data.cars.some(c=>c.id===id)){alert(`車廂「${id}」已存在。`);return false;}
+ data.cars.push({id,unit:'',vehicle:'',states:{}});save();render();renderMasterData();toast(`已新增車廂：${id}`);return true;
+}
+function renderManagedList(kind){
+ const isUnit=kind==='unit',list=isUnit?data.units:data.vehicles,field=isUnit?'unit':'vehicle';
+ const target=isUnit?'unitMasterList':'vehicleMasterList',count=isUnit?'unitMasterCount':'vehicleMasterCount';
+ $(count).textContent=`${list.length} 個選項`;
+ $(target).innerHTML=list.map((value,index)=>{
+  const used=data.cars.filter(c=>(c[field]||'')===value).length;
+  const targetOptions='<option value="">未指定</option>'+list.filter(v=>v!==value).map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');
+  return `<div class="master-row"><div class="master-item-main"><strong>${esc(value)}</strong><small>${used} 台車廂使用中</small></div><div class="master-row-actions">${used?`<select data-${kind}-target="${index}" aria-label="改派${isUnit?'單位':'車號'} ${esc(value)}">${targetOptions}</select>`:''}<button type="button" class="master-delete" data-${kind}-delete="${index}">${used?'改派並刪除':'刪除'}</button></div></div>`;
+ }).join('')||'<div class="master-empty">目前沒有資料</div>';
+}
+function renderMasterData(){
+ normalizeMasterData(data);
+ renderManagedList('unit');renderManagedList('vehicle');
+ $('carriageMasterCount').textContent=`${data.cars.length} 台車廂`;
+ const q=$('carriageSearch').value.trim().toLowerCase();
+ const rows=data.cars.map((c,index)=>({c,index})).filter(({c})=>!q||[c.id,c.unit,c.vehicle].join(' ').toLowerCase().includes(q));
+ $('carriageMasterList').innerHTML=rows.map(({c,index})=>{
+  const statusCount=data.projects.filter(p=>c.states&&c.states[p]).length;
+  return `<div class="master-row"><div class="master-item-main"><strong>${esc(c.id)}</strong><small>單位：${esc(c.unit||'未指定')}　｜　車號：${esc(c.vehicle||'未指定')}　｜　已記錄進度：${statusCount}/${data.projects.length}</small></div><div class="master-row-actions"><button type="button" class="master-delete" data-delete-car="${index}">刪除車廂</button></div></div>`;
+ }).join('')||'<div class="master-empty">沒有符合條件的車廂</div>';
+}
+function deleteManagedValue(kind,index){
+ const isUnit=kind==='unit',list=isUnit?data.units:data.vehicles,field=isUnit?'unit':'vehicle',value=list[index];
+ if(value===undefined)return;
+ const assigned=data.cars.filter(c=>(c[field]||'')===value);
+ if(assigned.length){
+  const select=document.querySelector(`[data-${kind}-target="${index}"]`);if(!select)return;
+  const target=select.value,targetLabel=target||(isUnit?'未指定單位':'未指定車號');
+  if(!confirm(`「${value}」目前有 ${assigned.length} 台車廂使用。\n確定將這些車廂改派至「${targetLabel}」，並刪除原${isUnit?'單位':'車號'}？`))return;
+  assigned.forEach(c=>c[field]=target);
+ }else if(!confirm(`確定刪除${isUnit?'單位':'車號'}「${value}」？`))return;
+ list.splice(index,1);
+ if(!isUnit)data.customVehicles=data.customVehicles.filter(v=>v!==value);
+ save();render();renderMasterData();toast(`已刪除${isUnit?'單位':'車號'}：${value}`);
+}
+function deleteCarriage(index){
+ const car=data.cars[index];if(!car)return;
+ const recorded=data.projects.filter(p=>car.states&&car.states[p]).length;
+ const historyCount=data.history.filter(h=>h.car===car.id).length;
+ if(!confirm(`確定刪除車廂「${car.id}」？\n\n目前有 ${recorded} 筆已記錄進度，刪除後該車廂及其進度會從目前清單移除。\n相關歷史操作紀錄 ${historyCount} 筆會保留。\n建議先使用「備份資料」保存完整 JSON。`))return;
+ data.cars.splice(index,1);selectedCars.delete(car.id);if(basicFilters.carriage===car.id)basicFilters.carriage='';
+ save();render();renderMasterData();toast(`已刪除車廂：${car.id}`);
+}
+
+openButton.addEventListener('click',()=>{renderMasterData();dialog.showModal()});
+$('closeMasterData').addEventListener('click',()=>dialog.close());
+dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close()});
+$('addUnitForm').addEventListener('submit',e=>{e.preventDefault();addManagedValue('unit')});
+$('addVehicleForm').addEventListener('submit',e=>{e.preventDefault();addManagedValue('vehicle')});
+$('addCarriageForm').addEventListener('submit',e=>{e.preventDefault();if(addCarriageRecord($('newCarriage').value))$('newCarriage').value=''});
+$('carriageSearch').addEventListener('input',renderMasterData);
+dialog.addEventListener('click',e=>{
+ const u=e.target.closest('[data-unit-delete]');if(u){deleteManagedValue('unit',Number(u.dataset.unitDelete));return;}
+ const v=e.target.closest('[data-vehicle-delete]');if(v){deleteManagedValue('vehicle',Number(v.dataset.vehicleDelete));return;}
+ const c=e.target.closest('[data-delete-car]');if(c)deleteCarriage(Number(c.dataset.deleteCar));
+});
+
+// Keep legacy quick-add vehicle and 73G import paths represented in the master lists.
+$('tbody').addEventListener('change',e=>{
+ const el=e.target.closest('[data-field="vehicle"]');if(!el)return;
+ const tr=el.closest('tr'),car=tr&&data.cars[Number(tr.dataset.index)];
+ if(car&&car.vehicle&&!data.vehicles.includes(car.vehicle)){data.vehicles.push(car.vehicle);if(!VEHICLE_OPTIONS.includes(car.vehicle)&&!data.customVehicles.includes(car.vehicle))data.customVehicles.push(car.vehicle);save();renderMasterData();}
+});
+const old73gChange=$('source73g').onchange;
+$('source73g').onchange=async function(e){if(old73gChange)await old73gChange.call(this,e);normalizeMasterData(data);save();render();renderMasterData();};
+const oldBackupChange=$('file').onchange;
+$('file').onchange=async function(e){if(oldBackupChange)await oldBackupChange.call(this,e);normalizeMasterData(data);save();render();renderMasterData();};
+
+render();
+})();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 /* FICS_UPDATE cloud synchronization adapter. Original UI and handlers remain unchanged. */
 (function(){
@@ -697,7 +859,7 @@ const PUBLIC_KEY='sb_publishable_TKfm5-U3zR5Qj2uQ5itMBQ_JUKGopEg';
 const DOC_ID='FICS_UPDATE';
 const deep=o=>JSON.parse(JSON.stringify(o));
 let client=null,revision=0,base=null,ready=false,uploading=false,dirty=false,timer=null,busy=false,lastError='';
-const strip=o=>({customVehicles:Array.isArray(o.customVehicles)?o.customVehicles:[],projects:o.projects||[],cars:o.cars||[],history:o.history||[]});
+const strip=o=>window.normalizeFicsMasterData({units:Array.isArray(o.units)?o.units:undefined,vehicles:Array.isArray(o.vehicles)?o.vehicles:undefined,customVehicles:Array.isArray(o.customVehicles)?o.customVehicles:[],projects:Array.isArray(o.projects)?o.projects:[],cars:Array.isArray(o.cars)?o.cars:[],history:Array.isArray(o.history)?o.history:[]});
 const getLocal=()=>strip(deep(data));
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const banner=document.createElement('div');banner.id='syncBanner';
@@ -706,7 +868,7 @@ banner.innerHTML='<span id="syncLabel">雲端同步：連線中…</span><button
 document.querySelector('header.top').insertAdjacentElement('afterend',banner);
 const label=document.getElementById('syncLabel'),retry=document.getElementById('syncRetry'),seed=document.getElementById('syncSeed');
 const show=(message,state='info')=>{label.textContent='雲端同步：'+message;banner.style.background=state==='error'?'#fff0ee':state==='ok'?'#eaf8f0':'#eaf4ff';banner.style.color=state==='error'?'#9a2932':'#174d71';retry.style.display=state==='error'?'inline-block':'none';};
-const lock=locked=>{document.querySelector('main').style.pointerEvents=locked?'none':'';document.querySelector('main').style.opacity=locked?'.65':'';document.querySelectorAll('.top-actions button').forEach(x=>x.disabled=locked);};
+const lock=locked=>{document.querySelector('main').style.pointerEvents=locked?'none':'';document.querySelector('main').style.opacity=locked?'.65':'';document.querySelectorAll('.top-actions button').forEach(x=>x.disabled=locked);const manager=document.getElementById('masterDataDialog');if(manager)manager.querySelectorAll('input,button,select').forEach(x=>x.disabled=locked);};
 const originalSave=save;
 function queue(){dirty=true;show('本機變更待上傳');clearTimeout(timer);timer=setTimeout(flush,350)}
 save=function(){originalSave();if(ready)queue();};
@@ -732,6 +894,14 @@ function merge(baseObj,localObj,remoteObj){
   }
  }
  out.cars=[...mergedCars.values()];
+ // Merge centrally managed unit and vehicle lists across devices.
+ for(const key of ['units','vehicles']){
+  const oldList=new Set(baseObj[key]||[]),localList=localObj[key]||[];
+  const removed=new Set([...oldList].filter(x=>!localList.includes(x)));
+  const merged=(out[key]||[]).filter(x=>!removed.has(x));
+  for(const value of localList)if(!oldList.has(value)&&!merged.includes(value))merged.push(value);
+  out[key]=merged;
+ }
  // Project list: retain remote additions unless the local user explicitly removed a project.
  const removed=new Set((baseObj.projects||[]).filter(x=>!(localObj.projects||[]).includes(x)));
  out.projects=out.projects.filter(x=>!removed.has(x));
@@ -740,6 +910,7 @@ function merge(baseObj,localObj,remoteObj){
  const oldVehicleList=new Set(baseObj.customVehicles||[]);
  const removedVehicles=new Set([...oldVehicleList].filter(x=>!localObj.customVehicles.includes(x)));
  out.customVehicles=[...new Set([...out.customVehicles.filter(x=>!removedVehicles.has(x)),...localObj.customVehicles])];
+ window.normalizeFicsMasterData(out);
  // Append only history records added since the last synchronized copy.
  const baseCounts=new Map();for(const h of baseObj.history||[]){const k=JSON.stringify(h);baseCounts.set(k,(baseCounts.get(k)||0)+1);}
  const appended=[];for(const h of localObj.history||[]){const k=JSON.stringify(h),n=baseCounts.get(k)||0;if(n)baseCounts.set(k,n-1);else appended.push(h);}
@@ -787,7 +958,7 @@ async function syncDown(){
   if(!remote.payload){seed.style.display='inline-block';show('雲端尚未初始化，請先選擇原始資料來源');return;}
   if(remote.revision===revision)return;
   if(dirty){queue();return;}
-  revision=remote.revision;base=deep(remote.payload);replaceContent(remote.payload);show('已取得最新資料','ok');
+  revision=remote.revision;replaceContent(remote.payload);base=getLocal();show('已取得最新資料','ok');
  }catch(e){show('讀取失敗：'+e.message,'error');}
 }
 async function seedCloud(){
@@ -811,7 +982,7 @@ async function init(){
   if(!window.supabase)throw new Error('Supabase 函式庫無法載入，請檢查網路');
   if(!client)client=window.supabase.createClient(URL,PUBLIC_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
   const remote=await fetchCloud();revision=remote.revision;
-  if(remote.payload){base=deep(remote.payload);replaceContent(remote.payload);seed.style.display='none';show('已同步','ok');}
+  if(remote.payload){replaceContent(remote.payload);base=getLocal();seed.style.display='none';show('已同步','ok');}
   else{base=getLocal();seed.style.display='inline-block';show('雲端尚無資料，請備份後上傳主要裝置資料');}
   ready=true;lock(false);
   if(!window.__ficsRealtimeStarted){window.__ficsRealtimeStarted=true;
